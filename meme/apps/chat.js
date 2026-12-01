@@ -10,6 +10,7 @@ import {
   apiPresetsOf, memoryPresetsOf, memoryPresetFor,
   replyPresetsOf, replyPresetFor, replyContextFor, normalizeReplyItems,
   chatHistoryFor, effectiveTavernHistory, pendingUserMessages, pendingUserCount, clearPendingMessages,
+  behaviorAllowed,
 } from '../data.js';
 import { memoryEffectiveSummary, memoryPresetTitle } from '../memory.js';
 import { diaryDayStatuses, diaryFingerprint, diaryNeedsWrite, diaryParamsFingerprint, diaryRoleEntries } from '../diary.js';
@@ -17,7 +18,7 @@ import { requestStats, estimateTokens, proactiveLead, serializeMessage } from '.
 import { createChatExport, parseChatTransferText, mergeChatHistory, mergeDiaryEntries, MAX_CHAT_TRANSFER_BYTES } from '../chat-transfer.js';
 import { avatarHtml, chatAvatarHtml, copyText, esc, shortText, timeText } from '../shell.js';
 import { isWorldChat, storyDateOf } from '../world.js';
-import { renderBehaviorBubble, isSystemBehavior, behaviorSettings, parseBehaviorReply } from '../behavior.js';
+import { renderBehaviorBubble, isSystemBehavior, parseBehaviorReply } from '../behavior.js';
 import {
   applyBehaviorMessage, appointmentByMessage, respondAppointment, completeAppointment,
   respondFriendRequest, friendRequests, walletBalance, refundTransfer, revokeMembership,
@@ -541,7 +542,6 @@ function settingsBody(ctx, chatId) {
   const replyAppCount = replyItems.filter(item => item.kind === 'app').length;
   const injectedCount = replyItems.filter(item => item.kind === 'context' && item.enabled).length;
   const replySub = `${replyItemCount} 条聊天提示${replyAppCount ? ` · ${replyAppCount} 条其他软件` : ''} · ${injectedCount ? `注入 ${injectedCount} 段` : '不注入上下文'}`;
-  const behavior = behaviorSettings(state, chat);
   const historyConfig = chatHistoryFor(chat);
   const tavern = effectiveTavernHistory(state, chat, memoryPresetFor(state, chat));
   const tavernFloorLabel = tavern.floors > 0 ? `${tavern.floors} 层原文` : '全部原文';
@@ -622,20 +622,8 @@ function settingsBody(ctx, chatId) {
         <div class="mp-group-box">
           ${chatSetRow(chat.id, {
             iconName: 'reply', title: '回复预设',
-            sub: replySub, act: 'ts-reply', value: replyName,
+            sub: `${replySub} · 行为标签、小剧场也在预设里开关`, act: 'ts-reply', value: replyName,
           })}
-        </div>
-      </div>
-
-      <div class="mp-group">
-        <div class="mp-group-label">行为</div>
-        <div class="mp-group-box">
-          ${chatSetRow(chat.id, { iconName: 'transfer', title: '转账', sub: '允许 TA 在回复里发转账标签', act: 'ts-behavior-toggle', kind: 'transfer', toggle: behavior.transfer })}
-          ${chatSetRow(chat.id, { iconName: 'transfer', title: '红包', sub: '允许 TA 在回复里发红包标签', act: 'ts-behavior-toggle', kind: 'redpacket', toggle: behavior.redpacket })}
-          ${chatSetRow(chat.id, { iconName: 'spark', title: '会员', sub: '允许 TA 送会员或自己开会员', act: 'ts-behavior-toggle', kind: 'membership', toggle: behavior.membership })}
-          ${chatSetRow(chat.id, { iconName: 'plan', title: '约定计划', sub: '允许 TA 发约定，接受后可以完成并写故事', act: 'ts-behavior-toggle', kind: 'plan', toggle: behavior.plan })}
-          ${chatSetRow(chat.id, { iconName: 'contacts', title: '好友申请', sub: '允许 TA 发好友申请，你可以在聊天里通过', act: 'ts-behavior-toggle', kind: 'friend', toggle: behavior.friend })}
-          ${chatSetRow(chat.id, { iconName: 'reply', title: '个签', sub: '允许 TA 改自己的个签', act: 'ts-behavior-toggle', kind: 'signature', toggle: behavior.signature })}
         </div>
       </div>
 
@@ -1256,7 +1244,7 @@ async function runGeneration(ctx, chat, contact, options = {}) {
     if (kind === 'proactive') {
       const text = await ctx.ai.proactive(ctx, chat, contact, pick(poolFor(contact)), { signal: task.abort?.signal });
       bubbles = parseBehaviorReply(text, {
-        from: 'them', allowed: behaviorSettings(ctx.state, chat),
+        from: 'them', allowed: behaviorAllowed(ctx.state, chat),
       }).map(bubble => ({ ...bubble, kind: bubble.kind === 'text' ? 'proactive' : bubble.kind }));
     } else {
       const result = await ctx.ai.reply(ctx, chat, contact, pick(poolFor(contact)), {
@@ -1631,17 +1619,6 @@ export const threadSettingsApp = {
       return false;
     }
     const contact = contactById(ctx.state, chat.contactId);
-
-    if (act === 'ts-behavior-toggle') {
-      const key = String(data.kind || '');
-      if (!['transfer', 'redpacket', 'membership', 'plan', 'friend', 'signature'].includes(key)) return true;
-      const current = behaviorSettings(ctx.state, chat);
-      chat.behavior = { ...(chat.behavior || {}), [key]: !current[key] };
-      ctx.save();
-      ctx.rerender();
-      ctx.toast(`${current[key] ? '已关闭' : '已打开'}${key === 'friend' ? '好友申请' : key === 'signature' ? '个签' : key === 'plan' ? '约定计划' : key === 'membership' ? '会员' : key === 'redpacket' ? '红包' : '转账'}`);
-      return true;
-    }
 
     if (act === 'ts-toggle-pin') {
       chat.pinned = !chat.pinned;

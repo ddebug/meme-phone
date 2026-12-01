@@ -112,6 +112,7 @@ const PREVIEW_STATUS = {
   empty: '没有内容',
   duplicate: '内容重复',
   'over-budget': '超出预算',
+  'theater-idle': '这轮不用这个类型',
 };
 
 function previewHtml(preset) {

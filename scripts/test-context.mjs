@@ -5,7 +5,7 @@
 
 import {
   demoState, normalize, normalizeReplyContext, normalizeReplyItems, replyPresetFor, replyPresetsOf, chatsOf,
-  extrasEnabledFor, theaterPrompt, splitTheaterBlocks, addExtrasEntry, defaultReplyItems, REPLY_INSTRUCTION_ID,
+  extrasEnabledFor, splitTheaterBlocks, addExtrasEntry, defaultReplyItems, REPLY_INSTRUCTION_ID,
   THEATER_KINDS, normalizeTheaterKind, theaterKindById, theaterKindFor,
 } from '../meme/data.js';
 import { buildReplyMessages, estimateTokens, requestStats } from '../meme/reply-context.js';
@@ -34,10 +34,11 @@ function findItem(items, id) {
 /* 1. 默认预设：场景提示 + 完整 24 条 + meme 三条上下文 + 格式兜底 + 心理活动与潜台词 */
 {
   const items = defaultReplyItems();
-  ok(items.length === 30, '默认条目共 30 条');
+  ok(items.length === 43, '默认条目共 43 条（含行为标签、说明句、小剧场）');
   ok(items.filter(item => item.kind === 'context').length === 9, '九类上下文都在');
   const labels = items.map(item => item.label);
-  ['场景提示', '头部', 'QQ聊天任务', 'QQ聊天行为要求', '用户角色设定', '个签历史 - 用户个性签名',
+  ['场景提示', '头部', 'QQ聊天任务', 'QQ聊天行为要求', '行为 · 转账', '行为 · 约定计划',
+    '时间说明', '表情包说明', '小剧场 · 日常', '小剧场 · 输出协议', '用户角色设定', '个签历史 - 用户个性签名',
     '角色档案 - 人设、历史记录、线下剧情等', '手机相关记录 - 占位符', '表情包库',
     '历史小手机消息', '历史酒馆消息', '收藏夹消息', '约定计划', '修改个性签名', '戳一戳消息',
     '撤回消息', '引用消息', '转账', '会员', '关注用户的消息细节', '时间信息',
@@ -189,34 +190,37 @@ function findItem(items, id) {
   ok(findItem(normalizeReplyItems(first.items, first.context), 'reply_context_character').enabled === true, '改副本不影响原预设');
 }
 
-/* 10. 小剧场开关：默认不请，打开后提示词进上下文 */
+/* 10. 小剧场：类型条目和输出协议都在预设里，打开后按当前类型注入 */
 {
   const { state, chat, contact } = stateWithPreset();
   ok(extrasEnabledFor(state, contact.id) === false, '小剧场默认关闭');
   state.extrasOn = [contact.id];
   ok(extrasEnabledFor(state, contact.id) === true, '打开后按角色生效');
   ok(theaterKindFor(state) === 'daily', '小剧场类型默认是日常');
-  const prompt = theaterPrompt(contact.name);
-  const { messages } = await buildReplyMessages(state, chat, contact, { extraPrompt: prompt });
-  const theater = messages.find(message => message.source === '小剧场');
-  ok(!!theater, '打开后小剧场提示词进了上下文');
-  ok(theater.content.includes('<phone-extras>'), '提示词带返回协议');
-  ok(messages[messages.length - 1].role === 'user', '小剧场提示词在最后一条聊天之前');
-  const lastPresetAt = messages.reduce((last, message, index) => (message.id ? index : last), -1);
-  ok(messages.indexOf(theater) > lastPresetAt, '小剧场排在全部预设条目之后');
+  const { messages } = await buildReplyMessages(state, chat, contact, { theaterKind: 'daily' });
+  const genre = messages.find(message => message.source === '小剧场 · 日常');
+  const protocol = messages.find(message => message.source === '小剧场 · 输出协议');
+  ok(!!genre, '打开后对应类型的小剧场条目进了上下文');
+  ok(!!protocol && protocol.content.includes('<phone-extras>'), '输出协议条目带返回格式');
+  ok(protocol.content.includes('「日常」') && protocol.content.includes('心理活动') && protocol.content.includes('小彩蛋'), '协议按当前类型替换类型名和小节');
+  ok(messages[messages.length - 1].role === 'user', '小剧场在最后一条聊天之前');
+  ok(messages.indexOf(genre) < messages.indexOf(protocol), '类型条目排在协议之前');
+  const other = messages.filter(message => message.source.startsWith('小剧场 · ') && message.source !== '小剧场 · 日常' && message.source !== '小剧场 · 输出协议');
+  ok(other.length === 0, '没选中的类型不注入');
 }
 
-/* 类型：四种 id、非法值回退、不同提示词、设置归一化 */
+/* 类型：四种 id、非法值回退、不同条目内容、设置归一化 */
 {
   ok(THEATER_KINDS.length === 4, '内置四种小剧场类型');
   ok(THEATER_KINDS.every(kind => ['daily', 'meta', 'dream', 'nsfw'].includes(kind.id)), '类型 id 完整');
   ok(normalizeTheaterKind('meta') === 'meta', '合法类型保留');
   ok(normalizeTheaterKind('adult') === 'daily', '非法类型回退日常');
   ok(theaterKindById('dream').page === 'dream', '类型带自己的页面模板');
-  const metaPrompt = theaterPrompt('沈砚', 'meta');
-  ok(metaPrompt.includes('Meta') && metaPrompt.includes('吐槽'), 'Meta 提示词单独生成');
-  const nsfwPrompt = theaterPrompt('沈砚', 'nsfw');
-  ok(nsfwPrompt.includes('不写露骨性行为') && nsfwPrompt.includes('成年角色'), 'NSFW 提示词保持克制边界');
+  const items = defaultReplyItems();
+  const meta = items.find(item => item.id === 'reply_item_theater_meta');
+  ok(meta && meta.content.includes('吐槽'), 'Meta 类型条目单独存在');
+  const nsfw = items.find(item => item.id === 'reply_item_theater_nsfw');
+  ok(nsfw && nsfw.content.includes('不写露骨性行为') && nsfw.content.includes('成年角色'), 'NSFW 条目保持克制边界');
   const state = demoState();
   state.settings.theater.kind = 'nsfw';
   ok(theaterKindFor(state) === 'nsfw', '当前类型从 settings 读取');
@@ -286,7 +290,7 @@ function findItem(items, id) {
   const mine = merged.settings.reply.presets.find(preset => preset.id === 'reply_mine');
   const builtInMain = builtIn.items.find(item => item.id === REPLY_INSTRUCTION_ID);
   const mineMain = mine.items.find(item => item.id === REPLY_INSTRUCTION_ID);
-  ok(builtIn.items.length === 31, '旧内置预设升级为 31 条（含场景提示和回复指令）');
+  ok(builtIn.items.length === 44, '旧内置预设升级为 44 条（含场景提示和回复指令）');
   ok(builtInMain?.content === '旧回复指令', '旧回复指令迁进普通条目');
   ok(!builtIn.text, '旧内置预设不再单独存回复指令');
   ok(mine.items.some(item => item.id === 'reply_item_custom'), '用户自建预设不被覆盖');

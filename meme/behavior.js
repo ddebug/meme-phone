@@ -512,41 +512,13 @@ export function behaviorContextText(message) {
   return message.text || '';
 }
 
-/* ---------------------------------------------------------------- 模型提示 */
-
-const PROMPT_LINES = {
-  transfer: '[转账]金额|留言',
-  redpacket: '[红包]金额',
-  membership: '[送会员]VIP/1个月 或 [送会员]SVIP/12个月',
-  plan: '[约定计划]一句话标题',
-  friend: '[好友申请]一句话',
-  signature: '[改个签]新签名',
-};
+/* ---------------------------------------------------------------- 会话级设置 */
 
 export function behaviorSettings(state, chat) {
   const defaults = {
     transfer: false, redpacket: false, membership: false, plan: true, friend: false, signature: true,
   };
   return { ...defaults, ...(state?.settings?.chat?.behavior || {}), ...(chat?.behavior || {}) };
-}
-
-/** 只在对应开关开启时把行为标签注入；默认不放开转账、红包、会员和好友申请。 */
-export function behaviorPrompt(state, chat) {
-  const settings = behaviorSettings(state, chat);
-  const lines = [];
-  if (settings.transfer) lines.push(PROMPT_LINES.transfer);
-  if (settings.redpacket) lines.push(PROMPT_LINES.redpacket);
-  if (settings.membership) lines.push(PROMPT_LINES.membership);
-  if (settings.plan) lines.push(PROMPT_LINES.plan);
-  if (settings.friend) lines.push(PROMPT_LINES.friend);
-  if (settings.signature) lines.push(PROMPT_LINES.signature);
-  if (!lines.length) return '';
-  return [
-    '【聊天行为】',
-    '需要时可以在回复里加入下面这些行为标签。每个标签单独占一行；普通文字也一行一条时，请用 [消息] 包裹。',
-    ...lines,
-    '不要连续发送多条转账或会员行为；没有明确必要时不要使用。',
-  ].join('\n');
 }
 
 export function behaviorOptions(state, chat) {

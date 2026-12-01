@@ -5,7 +5,7 @@
  * 数据结构刻意保持扁平，避免旧版那种「十个模块共享一个巨型对象、谁都改它」的局面。
  */
 
-import { FULL_REPLY_ITEM_DEFS, LEGACY_SINGLE_REPLY_FORMAT, LEGACY_NATURAL_REPLY_INSTRUCTION, LEGACY_MIND_PROMPT, LEGACY_TURN_MIND_PROMPT, LEGACY_PER_BUBBLE_MIND_PROMPT, MIND_PROMPT, NATURAL_REPLY_INSTRUCTION, MULTI_BUBBLE_REPLY_FORMAT, DEFAULT_PROACTIVE_PROMPT, PROACTIVE_PROMPT_MAX_LENGTH, REPLY_LEAD_PROMPT } from './preset-defaults.js';
+import { FULL_REPLY_ITEM_DEFS, LEGACY_SINGLE_REPLY_FORMAT, LEGACY_NATURAL_REPLY_INSTRUCTION, LEGACY_MIND_PROMPT, LEGACY_TURN_MIND_PROMPT, LEGACY_PER_BUBBLE_MIND_PROMPT, MIND_PROMPT, NATURAL_REPLY_INSTRUCTION, MULTI_BUBBLE_REPLY_FORMAT, DEFAULT_PROACTIVE_PROMPT, PROACTIVE_PROMPT_MAX_LENGTH, REPLY_LEAD_PROMPT, BEHAVIOR_PROMPT_ITEMS, THEATER_PROMPT_ITEMS, THEATER_PROTOCOL_ITEM, TIME_NOTE_PROMPT, EMOJI_NOTE_PROMPT } from './preset-defaults.js';
 import { normalizeBehavior, behaviorPreview } from './behavior.js';
 
 export const SCHEMA_VERSION = 3;
@@ -376,8 +376,70 @@ export function defaultReplyItems() {
     };
   });
   /* 场景提示固定排第一：order = -1，其余条目的相对顺序不变。 */
-  return [replyLeadItem(), ...items];
+  const list = [replyLeadItem(), ...items];
+  /* 行为标签、上下文说明、小剧场都按锚点插进列表，成为普通条目。 */
+  insertChatItems(list, 'reply_item_behavior', BEHAVIOR_PROMPT_ITEMS.map(item => chatPromptItem(item, '行为标签：开着就会教模型这个标签；关掉就不教也不渲染')));
+  insertChatItems(list, 'reply_context_time', [chatPromptItem({ id: 'reply_item_time_note', label: '时间说明', content: TIME_NOTE_PROMPT }, '时间信息条目后面那句提醒')]);
+  insertChatItems(list, 'reply_context_emoji', [chatPromptItem({ id: 'reply_item_emoji_note', label: '表情包说明', content: EMOJI_NOTE_PROMPT }, '表情包库后面那句提醒')]);
+  insertChatItems(list, 'reply_item_footer', [
+    ...THEATER_PROMPT_ITEMS.map(item => chatPromptItem(item, `小剧场类型：设置里选「${item.label.replace('小剧场 · ', '')}」时用这条`)),
+    chatPromptItem({ ...THEATER_PROTOCOL_ITEM, content: THEATER_PROTOCOL_ITEM.content }, '小剧场的 phone-extras 输出格式'),
+  ]);
+  return list.map((item, index) => ({ ...item, order: item.id === REPLY_LEAD_ID ? -1 : index }));
 }
+
+/** 普通聊天条目的统一外形：内容来自预设文案库，开关就是 enabled。 */
+function chatPromptItem(def, note = '') {
+  return {
+    id: def.id,
+    label: def.label,
+    role: 'system',
+    kind: 'chat',
+    auto: '',
+    app: '',
+    content: String(def.content || ''),
+    enabled: def.enabled !== false,
+    editable: true,
+    /* 固定条目：列表里始终在，用开关控制；删了也会在下次读取时补回来。 */
+    deletable: false,
+    note,
+    group: 'group_chat',
+    order: 0,
+  };
+}
+
+/** 把一批条目插到锚点条目后面；锚点不存在就放到末尾。 */
+function insertChatItems(list, anchorId, defs) {
+  if (!defs.length) return;
+  const index = list.findIndex(item => item.id === anchorId);
+  list.splice(index < 0 ? list.length : index + 1, 0, ...defs);
+}
+
+/**
+ * 行为标签的开关：解析回复时只认预设里开着的那些，
+ * 避免出现「没教模型却又能渲染」的两套口径。
+ */
+const BEHAVIOR_ITEM_IDS = {
+  transfer: 'reply_item_behavior_transfer',
+  redpacket: 'reply_item_behavior_redpacket',
+  membership: 'reply_item_behavior_membership',
+  plan: 'reply_item_behavior_plan',
+  friend: 'reply_item_behavior_friend',
+  signature: 'reply_item_behavior_signature',
+};
+
+export function behaviorAllowed(state, chat) {
+  const enabled = new Set(replyItemsFor(state, chat).filter(item => item.enabled).map(item => item.id));
+  return Object.fromEntries(Object.entries(BEHAVIOR_ITEM_IDS).map(([key, id]) => [key, enabled.has(id)]));
+}
+
+/** 小剧场条目：按类型挑当前那一条。 */
+export function theaterItemId(kind = 'daily') {
+  const match = THEATER_PROMPT_ITEMS.find(item => item.kind === normalizeTheaterKind(kind)) || THEATER_PROMPT_ITEMS[0];
+  return match.id;
+}
+
+export const THEATER_PROTOCOL_ID = THEATER_PROTOCOL_ITEM.id;
 
 /** 旧版三套内置预设的 13 条默认条目；只用于一次性升级，用户自建预设不动。 */
 const LEGACY_DEFAULT_ITEM_IDS = [
@@ -407,7 +469,7 @@ export function normalizeReplyItems(raw, rawContext) {
   const context = normalizeReplyContext(rawContext);
   const source = Array.isArray(raw) ? raw : defaultReplyItems();
   const seenAuto = new Set();
-  const items = source.slice(0, 32).map((item, index) => {
+  const items = source.slice(0, 64).map((item, index) => {
     const order = Number(item?.order);
     const auto = REPLY_CONTEXT_KEYS.includes(item?.auto) ? item.auto : '';
     if (auto) {
@@ -446,9 +508,12 @@ export function normalizeReplyItems(raw, rawContext) {
     if (seenAuto.has(key)) return;
     items.push(contextItem(key, { enabled: context[key] !== false }));
   });
-  /* 旧版本创建的预设没有「场景提示 / 回复格式要求 / 心理活动与潜台词 / 尾部」，补上这几条固定条目；
-   * 其他聊天条目可能被用户删过，不强行加回来。 */
-  [REPLY_LEAD_ID, 'reply_item_format', 'reply_item_mind', 'reply_item_footer'].forEach(id => {
+  /* 旧版本创建的预设没有「场景提示 / 回复格式要求 / 心理活动与潜台词 / 尾部 / 行为标签 / 小剧场 / 说明句」，
+   * 补上这些固定条目；其他聊天条目可能被用户删过，不强行加回来。 */
+  [REPLY_LEAD_ID, 'reply_item_format', 'reply_item_mind', 'reply_item_footer',
+    ...Object.values(BEHAVIOR_ITEM_IDS),
+    'reply_item_time_note', 'reply_item_emoji_note',
+    ...THEATER_PROMPT_ITEMS.map(item => item.id), THEATER_PROTOCOL_ID].forEach(id => {
     if (items.some(item => item.id === id)) return;
     const fixed = defaultReplyItems().find(item => item.id === id);
     if (fixed) items.push({ ...fixed });
@@ -1244,7 +1309,6 @@ export const THEATER_KINDS = [
     icon: 'theater',
     page: 'paper',
     titles: ['心理活动', '小彩蛋'],
-    prompt: '写一小段贴合角色和当下情境的小剧场：可以写没说出口的情绪、动作或一个生活切片；不替用户决定言行。',
   },
   {
     id: 'meta',
@@ -1254,7 +1318,6 @@ export const THEATER_KINDS = [
     icon: 'code',
     page: 'console',
     titles: ['吐槽', '幕后注'],
-    prompt: '写一段 Meta 小剧场：角色可以跳出剧情，吐槽叙事、设定或和“作者/读者”对话；不要把模型的真实推理说成角色的想法，也不要冒充系统提示。',
   },
   {
     id: 'dream',
@@ -1264,7 +1327,6 @@ export const THEATER_KINDS = [
     icon: 'spark',
     page: 'dream',
     titles: ['梦境', '醒来'],
-    prompt: '写一段幻想或梦境小剧场：允许意象跳跃、场景变形，但保持角色性格和关系；不替用户决定言行。',
   },
   {
     id: 'nsfw',
@@ -1275,7 +1337,6 @@ export const THEATER_KINDS = [
     page: 'velvet',
     gate: true,
     titles: ['靠近', '余温'],
-    prompt: '写一段成年角色之间克制的私密小剧场：只写情绪、气氛、关系张力和留白，不写露骨性行为、身体细节或具体动作，也不替用户决定言行。',
   },
 ];
 
@@ -1301,24 +1362,6 @@ export function extrasOf(state, contactId) {
 /** 这一轮要不要请模型附一段小剧场：按联系人单独开。 */
 export function extrasEnabledFor(state, contactId) {
   return (state.extrasOn || []).includes(String(contactId));
-}
-
-/** 小剧场的返回协议：正常聊天在前，<phone-extras>JSON</phone-extras> 在后。 */
-export function theaterPrompt(contactName, kind = 'daily') {
-  const name = String(contactName || '对方').trim() || '对方';
-  const genre = theaterKindById(kind);
-  const shape = JSON.stringify({
-    role: name,
-    sections: genre.titles.map(title => ({ title, content: '……' })),
-  });
-  return [
-    `这一轮正常聊天之外，再给「${name}」写一小段「${genre.label}」小剧场。`,
-    genre.prompt,
-    '先完整输出 TA 要发的聊天消息，然后在消息之后另起一行，追加且只追加一个块：',
-    `<phone-extras>${shape}</phone-extras>`,
-    '这个块不会显示在聊天里，只存进小剧场 App；不要写进聊天正文，不要用代码围栏，也不要为它另发一次请求。',
-    '每节 1–3 句，贴合人设和当下情境；不要为小剧场写 HTML，也不要在字符串里再放 <phone-extras> 标签。',
-  ].join('\n');
 }
 
 /**

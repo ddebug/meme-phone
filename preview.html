@@ -10143,6 +10143,52 @@ const LEGACY_TURN_MIND_PROMPT = '[心理活动与潜台词]\n这两种标注只�
 const LEGACY_PER_BUBBLE_MIND_PROMPT = '[心理活动与潜台词]\n这两种标注只给用户点开看，不会出现在聊天气泡里：\n- [心里]：每一条 TA 的气泡下面都写一条，用「我」的第一人称，写一个角色视角的小场景，不要只写一句抽象心情。按这三步写成一段自然的话：① 收到你这条消息、正要发出这句话时，我的情绪，或手上的小动作；② 此刻我最想做的事；③ 以后我最想和你做的事。80～160 字，不分点、不加“我心想”这类旁白。\n- [潜台词]：某一条气泡表面之下真正想说的，1 句，30 字以内。\n写法：\n- [心里] 紧跟在对应气泡下面，另起一行；每条气泡各写一条，不要只在第一条或最后一条写。\n- [潜台词] 也紧跟在对应气泡下面，单独一行；只在真有第二层意思时才加，一条气泡最多一行。\n- 先写 [心里]，再写 [潜台词]。\n- 这些动作和场景只允许写在 [心里] 里；聊天气泡本身仍然只写发出去的话，不写旁白、动作或小说段落。\n- 只写 TA 自己的，不写用户在想什么；不加引号、不解释、不写“他心里想”。\n- 用户的消息不加。\n示例：\n[消息]\n刚到家\n[心里]看到你这条，我握着杯子的手停了一下，心口先松了又有点酸；现在最想直接拨过去听听你的声音，哪怕只说一句；等这阵忙完，想带你去那家一直没去成的店，把今天没说完的话慢慢说完。\n[潜台词]我其实一直在等你先开口。\n[/消息]\n[/心理活动与潜台词]';
 const MIND_PROMPT = '[心理活动与潜台词]\n这两种标注只给用户点开看，不会出现在聊天气泡里：\n- [心里]：这一轮回复只写一条，用「我」的第一人称，写角色视角的小场景，不要只写一句抽象心情。按这三步写成一段自然的话：① 收到你这条消息、正要回这一轮话时，我的情绪，或手上的小动作；② 此刻我最想做的事；③ 以后我最想和你做的事。80～160 字，不分点、不加“我心想”这类旁白。\n- [潜台词]：某一条气泡表面之下真正想说的，1 句，30 字以内。\n写法：\n- [心里] 一轮只写一次，放在所有气泡之后单独一行；不要每条气泡各写一遍。\n- [潜台词] 紧跟在对应的那条气泡下面，单独一行；只在真有第二层意思时才加，一条气泡最多一行。\n- 这些动作和场景只允许写在 [心里] 里；聊天气泡本身仍然只写发出去的话，不写旁白、动作或小说段落。\n- 只写 TA 自己的，不写用户在想什么；不加引号、不解释、不写“他心里想”。\n- 用户的消息不加。\n示例：\n[消息]\n刚到家\n[潜台词]我其实一直在等你先开口。\n[心里]看到你这条，我握着杯子的手停了一下，心口先松了又有点酸；现在最想直接拨过去听听你的声音，哪怕只说一句；等这阵忙完，想带你去那家一直没去成的店，把今天没说完的话慢慢说完。\n[/消息]\n[/心理活动与潜台词]';
 
+/* 行为标签：每条一个条目，开关就是「教不教这个标签」。
+   id 固定，解析回复时也只认这些开着的标签。 */
+const BEHAVIOR_PROMPT_ITEMS = [
+  { id: 'reply_item_behavior_transfer', label: '行为 · 转账', enabled: false, content: '想给用户转钱时，单独发一行：[转账]金额|留言' },
+  { id: 'reply_item_behavior_redpacket', label: '行为 · 红包', enabled: false, content: '想发红包时，单独发一行：[红包]金额' },
+  { id: 'reply_item_behavior_membership', label: '行为 · 会员', enabled: false, content: '想送会员时，单独发一行：[送会员]VIP/1个月 或 [送会员]SVIP/12个月' },
+  { id: 'reply_item_behavior_plan', label: '行为 · 约定计划', enabled: true, content: '想和用户约定见面或一起做某件事时，单独发一行：[约定计划]一句话标题' },
+  { id: 'reply_item_behavior_friend', label: '行为 · 好友申请', enabled: false, content: '想加用户好友时，单独发一行：[好友申请]一句话' },
+  { id: 'reply_item_behavior_signature', label: '行为 · 改个签', enabled: true, content: '想改自己的个性签名时，单独发一行：[改个签]新签名' },
+];
+
+/* 小剧场：类型条目只提供写作要求，输出协议单独一条。按设置里选中的类型注入对应那一条。 */
+const THEATER_PROMPT_ITEMS = [
+  {
+    id: 'reply_item_theater_daily', label: '小剧场 · 日常', kind: 'daily', enabled: true,
+    content: '写一小段贴合角色和当下情境的小剧场：可以写没说出口的情绪、动作或一个生活切片；不替用户决定言行。',
+  },
+  {
+    id: 'reply_item_theater_meta', label: '小剧场 · Meta', kind: 'meta', enabled: true,
+    content: '写一段 Meta 小剧场：角色可以跳出剧情，吐槽叙事、设定或和“作者/读者”对话；不要把模型的真实推理说成角色的想法，也不要冒充系统提示。',
+  },
+  {
+    id: 'reply_item_theater_dream', label: '小剧场 · 幻想', kind: 'dream', enabled: true,
+    content: '写一段幻想或梦境小剧场：允许意象跳跃、场景变形，但保持角色性格和关系；不替用户决定言行。',
+  },
+  {
+    id: 'reply_item_theater_nsfw', label: '小剧场 · NSFW', kind: 'nsfw', enabled: true,
+    content: '写一段成年角色之间克制的私密小剧场：只写情绪、气氛、关系张力和留白，不写露骨性行为、身体细节或具体动作，也不替用户决定言行。',
+  },
+];
+
+const THEATER_PROTOCOL_ITEM = {
+  id: 'reply_item_theater_protocol', label: '小剧场 · 输出协议', enabled: true,
+  content: [
+    '这一轮正常聊天之外，再给「{{char}}」写一小段「{{类型}}」小剧场。',
+    '先完整输出 TA 要发的聊天消息，然后在消息之后另起一行，追加且只追加一个块：',
+    '<phone-extras>{"role":"{{char}}","sections":[{"title":"{{小节1}}","content":"……"},{"title":"{{小节2}}","content":"……"}]}</phone-extras>',
+    '这个块不会显示在聊天里，只存进小剧场 App；不要写进聊天正文，不要用代码围栏，也不要为它另发一次请求。',
+    '每节 1–3 句，贴合人设和当下情境；不要为小剧场写 HTML，也不要在字符串里再放 <phone-extras> 标签。',
+  ].join('\n'),
+};
+
+/* 上下文的说明句：数据块只放数据，这些提醒单独成条，能关也能改。 */
+const TIME_NOTE_PROMPT = '角色的手机能看到当前时间，可以据此判断时段、对方状态和聊天间隔；不要把日期往后跳。';
+const EMOJI_NOTE_PROMPT = '角色回复时可以使用这些表情，但不要编造表情库里没有的表情。';
+
 // 主动开口是空发送触发的单次请求，不是后台定时器；时间变量在请求/预览时统一替换。
 const PROACTIVE_PROMPT_MAX_LENGTH = 4000;
 const DEFAULT_PROACTIVE_PROMPT = '你正在扮演「{{char}}」，与「{{user}}」用手机聊天。\n当前时间：{{当前时间}}。距离用户上次发消息已过去：{{间隔时长}}。\n沉默参考阈值：{{沉默阈值}}，它只是参考，不要把阈值当成实际已过去的时间。\n这次是用户空发送，希望你主动开启一轮聊天。结合角色性格和已有聊天，自然分享近况、接续话题或轻轻问候，不要机械追问，也不要替用户发言。\n内容与气泡数量遵循当前回复预设，可以自然分多条短消息；不要写旁白、动作描写或系统说明。';
@@ -10358,6 +10404,11 @@ exports["LEGACY_MIND_PROMPT"] = LEGACY_MIND_PROMPT;
 exports["LEGACY_TURN_MIND_PROMPT"] = LEGACY_TURN_MIND_PROMPT;
 exports["LEGACY_PER_BUBBLE_MIND_PROMPT"] = LEGACY_PER_BUBBLE_MIND_PROMPT;
 exports["MIND_PROMPT"] = MIND_PROMPT;
+exports["BEHAVIOR_PROMPT_ITEMS"] = BEHAVIOR_PROMPT_ITEMS;
+exports["THEATER_PROMPT_ITEMS"] = THEATER_PROMPT_ITEMS;
+exports["THEATER_PROTOCOL_ITEM"] = THEATER_PROTOCOL_ITEM;
+exports["TIME_NOTE_PROMPT"] = TIME_NOTE_PROMPT;
+exports["EMOJI_NOTE_PROMPT"] = EMOJI_NOTE_PROMPT;
 exports["PROACTIVE_PROMPT_MAX_LENGTH"] = PROACTIVE_PROMPT_MAX_LENGTH;
 exports["DEFAULT_PROACTIVE_PROMPT"] = DEFAULT_PROACTIVE_PROMPT;
 exports["FULL_REPLY_ITEM_DEFS"] = FULL_REPLY_ITEM_DEFS;
@@ -10877,41 +10928,13 @@ function behaviorContextText(message) {
   return message.text || '';
 }
 
-/* ---------------------------------------------------------------- 模型提示 */
-
-const PROMPT_LINES = {
-  transfer: '[转账]金额|留言',
-  redpacket: '[红包]金额',
-  membership: '[送会员]VIP/1个月 或 [送会员]SVIP/12个月',
-  plan: '[约定计划]一句话标题',
-  friend: '[好友申请]一句话',
-  signature: '[改个签]新签名',
-};
+/* ---------------------------------------------------------------- 会话级设置 */
 
 function behaviorSettings(state, chat) {
   const defaults = {
     transfer: false, redpacket: false, membership: false, plan: true, friend: false, signature: true,
   };
   return { ...defaults, ...(state?.settings?.chat?.behavior || {}), ...(chat?.behavior || {}) };
-}
-
-/** 只在对应开关开启时把行为标签注入；默认不放开转账、红包、会员和好友申请。 */
-function behaviorPrompt(state, chat) {
-  const settings = behaviorSettings(state, chat);
-  const lines = [];
-  if (settings.transfer) lines.push(PROMPT_LINES.transfer);
-  if (settings.redpacket) lines.push(PROMPT_LINES.redpacket);
-  if (settings.membership) lines.push(PROMPT_LINES.membership);
-  if (settings.plan) lines.push(PROMPT_LINES.plan);
-  if (settings.friend) lines.push(PROMPT_LINES.friend);
-  if (settings.signature) lines.push(PROMPT_LINES.signature);
-  if (!lines.length) return '';
-  return [
-    '【聊天行为】',
-    '需要时可以在回复里加入下面这些行为标签。每个标签单独占一行；普通文字也一行一条时，请用 [消息] 包裹。',
-    ...lines,
-    '不要连续发送多条转账或会员行为；没有明确必要时不要使用。',
-  ].join('\n');
 }
 
 function behaviorOptions(state, chat) {
@@ -11072,7 +11095,6 @@ exports["renderBehaviorBubble"] = renderBehaviorBubble;
 exports["behaviorPreview"] = behaviorPreview;
 exports["behaviorContextText"] = behaviorContextText;
 exports["behaviorSettings"] = behaviorSettings;
-exports["behaviorPrompt"] = behaviorPrompt;
 exports["behaviorOptions"] = behaviorOptions;
 exports["fromAcsusMessage"] = fromAcsusMessage;
 };
@@ -11084,7 +11106,7 @@ __mods["meme/data.js"] = function(module, exports, __req){
  * 数据结构刻意保持扁平，避免旧版那种「十个模块共享一个巨型对象、谁都改它」的局面。
  */
 
-const { FULL_REPLY_ITEM_DEFS, LEGACY_SINGLE_REPLY_FORMAT, LEGACY_NATURAL_REPLY_INSTRUCTION, LEGACY_MIND_PROMPT, LEGACY_TURN_MIND_PROMPT, LEGACY_PER_BUBBLE_MIND_PROMPT, MIND_PROMPT, NATURAL_REPLY_INSTRUCTION, MULTI_BUBBLE_REPLY_FORMAT, DEFAULT_PROACTIVE_PROMPT, PROACTIVE_PROMPT_MAX_LENGTH, REPLY_LEAD_PROMPT } = __req("meme/preset-defaults.js");
+const { FULL_REPLY_ITEM_DEFS, LEGACY_SINGLE_REPLY_FORMAT, LEGACY_NATURAL_REPLY_INSTRUCTION, LEGACY_MIND_PROMPT, LEGACY_TURN_MIND_PROMPT, LEGACY_PER_BUBBLE_MIND_PROMPT, MIND_PROMPT, NATURAL_REPLY_INSTRUCTION, MULTI_BUBBLE_REPLY_FORMAT, DEFAULT_PROACTIVE_PROMPT, PROACTIVE_PROMPT_MAX_LENGTH, REPLY_LEAD_PROMPT, BEHAVIOR_PROMPT_ITEMS, THEATER_PROMPT_ITEMS, THEATER_PROTOCOL_ITEM, TIME_NOTE_PROMPT, EMOJI_NOTE_PROMPT } = __req("meme/preset-defaults.js");
 const { normalizeBehavior, behaviorPreview } = __req("meme/behavior.js");
 
 const SCHEMA_VERSION = 3;
@@ -11455,8 +11477,70 @@ function defaultReplyItems() {
     };
   });
   /* 场景提示固定排第一：order = -1，其余条目的相对顺序不变。 */
-  return [replyLeadItem(), ...items];
+  const list = [replyLeadItem(), ...items];
+  /* 行为标签、上下文说明、小剧场都按锚点插进列表，成为普通条目。 */
+  insertChatItems(list, 'reply_item_behavior', BEHAVIOR_PROMPT_ITEMS.map(item => chatPromptItem(item, '行为标签：开着就会教模型这个标签；关掉就不教也不渲染')));
+  insertChatItems(list, 'reply_context_time', [chatPromptItem({ id: 'reply_item_time_note', label: '时间说明', content: TIME_NOTE_PROMPT }, '时间信息条目后面那句提醒')]);
+  insertChatItems(list, 'reply_context_emoji', [chatPromptItem({ id: 'reply_item_emoji_note', label: '表情包说明', content: EMOJI_NOTE_PROMPT }, '表情包库后面那句提醒')]);
+  insertChatItems(list, 'reply_item_footer', [
+    ...THEATER_PROMPT_ITEMS.map(item => chatPromptItem(item, `小剧场类型：设置里选「${item.label.replace('小剧场 · ', '')}」时用这条`)),
+    chatPromptItem({ ...THEATER_PROTOCOL_ITEM, content: THEATER_PROTOCOL_ITEM.content }, '小剧场的 phone-extras 输出格式'),
+  ]);
+  return list.map((item, index) => ({ ...item, order: item.id === REPLY_LEAD_ID ? -1 : index }));
 }
+
+/** 普通聊天条目的统一外形：内容来自预设文案库，开关就是 enabled。 */
+function chatPromptItem(def, note = '') {
+  return {
+    id: def.id,
+    label: def.label,
+    role: 'system',
+    kind: 'chat',
+    auto: '',
+    app: '',
+    content: String(def.content || ''),
+    enabled: def.enabled !== false,
+    editable: true,
+    /* 固定条目：列表里始终在，用开关控制；删了也会在下次读取时补回来。 */
+    deletable: false,
+    note,
+    group: 'group_chat',
+    order: 0,
+  };
+}
+
+/** 把一批条目插到锚点条目后面；锚点不存在就放到末尾。 */
+function insertChatItems(list, anchorId, defs) {
+  if (!defs.length) return;
+  const index = list.findIndex(item => item.id === anchorId);
+  list.splice(index < 0 ? list.length : index + 1, 0, ...defs);
+}
+
+/**
+ * 行为标签的开关：解析回复时只认预设里开着的那些，
+ * 避免出现「没教模型却又能渲染」的两套口径。
+ */
+const BEHAVIOR_ITEM_IDS = {
+  transfer: 'reply_item_behavior_transfer',
+  redpacket: 'reply_item_behavior_redpacket',
+  membership: 'reply_item_behavior_membership',
+  plan: 'reply_item_behavior_plan',
+  friend: 'reply_item_behavior_friend',
+  signature: 'reply_item_behavior_signature',
+};
+
+function behaviorAllowed(state, chat) {
+  const enabled = new Set(replyItemsFor(state, chat).filter(item => item.enabled).map(item => item.id));
+  return Object.fromEntries(Object.entries(BEHAVIOR_ITEM_IDS).map(([key, id]) => [key, enabled.has(id)]));
+}
+
+/** 小剧场条目：按类型挑当前那一条。 */
+function theaterItemId(kind = 'daily') {
+  const match = THEATER_PROMPT_ITEMS.find(item => item.kind === normalizeTheaterKind(kind)) || THEATER_PROMPT_ITEMS[0];
+  return match.id;
+}
+
+const THEATER_PROTOCOL_ID = THEATER_PROTOCOL_ITEM.id;
 
 /** 旧版三套内置预设的 13 条默认条目；只用于一次性升级，用户自建预设不动。 */
 const LEGACY_DEFAULT_ITEM_IDS = [
@@ -11486,7 +11570,7 @@ function normalizeReplyItems(raw, rawContext) {
   const context = normalizeReplyContext(rawContext);
   const source = Array.isArray(raw) ? raw : defaultReplyItems();
   const seenAuto = new Set();
-  const items = source.slice(0, 32).map((item, index) => {
+  const items = source.slice(0, 64).map((item, index) => {
     const order = Number(item?.order);
     const auto = REPLY_CONTEXT_KEYS.includes(item?.auto) ? item.auto : '';
     if (auto) {
@@ -11525,9 +11609,12 @@ function normalizeReplyItems(raw, rawContext) {
     if (seenAuto.has(key)) return;
     items.push(contextItem(key, { enabled: context[key] !== false }));
   });
-  /* 旧版本创建的预设没有「场景提示 / 回复格式要求 / 心理活动与潜台词 / 尾部」，补上这几条固定条目；
-   * 其他聊天条目可能被用户删过，不强行加回来。 */
-  [REPLY_LEAD_ID, 'reply_item_format', 'reply_item_mind', 'reply_item_footer'].forEach(id => {
+  /* 旧版本创建的预设没有「场景提示 / 回复格式要求 / 心理活动与潜台词 / 尾部 / 行为标签 / 小剧场 / 说明句」，
+   * 补上这些固定条目；其他聊天条目可能被用户删过，不强行加回来。 */
+  [REPLY_LEAD_ID, 'reply_item_format', 'reply_item_mind', 'reply_item_footer',
+    ...Object.values(BEHAVIOR_ITEM_IDS),
+    'reply_item_time_note', 'reply_item_emoji_note',
+    ...THEATER_PROMPT_ITEMS.map(item => item.id), THEATER_PROTOCOL_ID].forEach(id => {
     if (items.some(item => item.id === id)) return;
     const fixed = defaultReplyItems().find(item => item.id === id);
     if (fixed) items.push({ ...fixed });
@@ -12323,7 +12410,6 @@ const THEATER_KINDS = [
     icon: 'theater',
     page: 'paper',
     titles: ['心理活动', '小彩蛋'],
-    prompt: '写一小段贴合角色和当下情境的小剧场：可以写没说出口的情绪、动作或一个生活切片；不替用户决定言行。',
   },
   {
     id: 'meta',
@@ -12333,7 +12419,6 @@ const THEATER_KINDS = [
     icon: 'code',
     page: 'console',
     titles: ['吐槽', '幕后注'],
-    prompt: '写一段 Meta 小剧场：角色可以跳出剧情，吐槽叙事、设定或和“作者/读者”对话；不要把模型的真实推理说成角色的想法，也不要冒充系统提示。',
   },
   {
     id: 'dream',
@@ -12343,7 +12428,6 @@ const THEATER_KINDS = [
     icon: 'spark',
     page: 'dream',
     titles: ['梦境', '醒来'],
-    prompt: '写一段幻想或梦境小剧场：允许意象跳跃、场景变形，但保持角色性格和关系；不替用户决定言行。',
   },
   {
     id: 'nsfw',
@@ -12354,7 +12438,6 @@ const THEATER_KINDS = [
     page: 'velvet',
     gate: true,
     titles: ['靠近', '余温'],
-    prompt: '写一段成年角色之间克制的私密小剧场：只写情绪、气氛、关系张力和留白，不写露骨性行为、身体细节或具体动作，也不替用户决定言行。',
   },
 ];
 
@@ -12380,24 +12463,6 @@ function extrasOf(state, contactId) {
 /** 这一轮要不要请模型附一段小剧场：按联系人单独开。 */
 function extrasEnabledFor(state, contactId) {
   return (state.extrasOn || []).includes(String(contactId));
-}
-
-/** 小剧场的返回协议：正常聊天在前，<phone-extras>JSON</phone-extras> 在后。 */
-function theaterPrompt(contactName, kind = 'daily') {
-  const name = String(contactName || '对方').trim() || '对方';
-  const genre = theaterKindById(kind);
-  const shape = JSON.stringify({
-    role: name,
-    sections: genre.titles.map(title => ({ title, content: '……' })),
-  });
-  return [
-    `这一轮正常聊天之外，再给「${name}」写一小段「${genre.label}」小剧场。`,
-    genre.prompt,
-    '先完整输出 TA 要发的聊天消息，然后在消息之后另起一行，追加且只追加一个块：',
-    `<phone-extras>${shape}</phone-extras>`,
-    '这个块不会显示在聊天里，只存进小剧场 App；不要写进聊天正文，不要用代码围栏，也不要为它另发一次请求。',
-    '每节 1–3 句，贴合人设和当下情境；不要为小剧场写 HTML，也不要在字符串里再放 <phone-extras> 标签。',
-  ].join('\n');
 }
 
 /**
@@ -13490,6 +13555,9 @@ exports["effectiveTavernHistory"] = effectiveTavernHistory;
 exports["REPLY_CONTEXT_KEYS"] = REPLY_CONTEXT_KEYS;
 exports["REPLY_CONTEXT_SPECS"] = REPLY_CONTEXT_SPECS;
 exports["defaultReplyItems"] = defaultReplyItems;
+exports["behaviorAllowed"] = behaviorAllowed;
+exports["theaterItemId"] = theaterItemId;
+exports["THEATER_PROTOCOL_ID"] = THEATER_PROTOCOL_ID;
 exports["normalizeReplyItems"] = normalizeReplyItems;
 exports["emptyState"] = emptyState;
 exports["DEFAULT_DIARY_PROMPT"] = DEFAULT_DIARY_PROMPT;
@@ -13557,7 +13625,6 @@ exports["theaterKindById"] = theaterKindById;
 exports["theaterKindFor"] = theaterKindFor;
 exports["extrasOf"] = extrasOf;
 exports["extrasEnabledFor"] = extrasEnabledFor;
-exports["theaterPrompt"] = theaterPrompt;
 exports["splitTheaterBlocks"] = splitTheaterBlocks;
 exports["addExtrasEntry"] = addExtrasEntry;
 exports["syncTavernContacts"] = syncTavernContacts;
@@ -21069,6 +21136,7 @@ const {
   apiPresetsOf, memoryPresetsOf, memoryPresetFor,
   replyPresetsOf, replyPresetFor, replyContextFor, normalizeReplyItems,
   chatHistoryFor, effectiveTavernHistory, pendingUserMessages, pendingUserCount, clearPendingMessages,
+  behaviorAllowed,
 } = __req("meme/data.js");
 const { memoryEffectiveSummary, memoryPresetTitle } = __req("meme/memory.js");
 const { diaryDayStatuses, diaryFingerprint, diaryNeedsWrite, diaryParamsFingerprint, diaryRoleEntries } = __req("meme/diary.js");
@@ -21076,7 +21144,7 @@ const { requestStats, estimateTokens, proactiveLead, serializeMessage } = __req(
 const { createChatExport, parseChatTransferText, mergeChatHistory, mergeDiaryEntries, MAX_CHAT_TRANSFER_BYTES } = __req("meme/chat-transfer.js");
 const { avatarHtml, chatAvatarHtml, copyText, esc, shortText, timeText } = __req("meme/shell.js");
 const { isWorldChat, storyDateOf } = __req("meme/world.js");
-const { renderBehaviorBubble, isSystemBehavior, behaviorSettings, parseBehaviorReply } = __req("meme/behavior.js");
+const { renderBehaviorBubble, isSystemBehavior, parseBehaviorReply } = __req("meme/behavior.js");
 const {
   applyBehaviorMessage, appointmentByMessage, respondAppointment, completeAppointment,
   respondFriendRequest, friendRequests, walletBalance, refundTransfer, revokeMembership,
@@ -21600,7 +21668,6 @@ function settingsBody(ctx, chatId) {
   const replyAppCount = replyItems.filter(item => item.kind === 'app').length;
   const injectedCount = replyItems.filter(item => item.kind === 'context' && item.enabled).length;
   const replySub = `${replyItemCount} 条聊天提示${replyAppCount ? ` · ${replyAppCount} 条其他软件` : ''} · ${injectedCount ? `注入 ${injectedCount} 段` : '不注入上下文'}`;
-  const behavior = behaviorSettings(state, chat);
   const historyConfig = chatHistoryFor(chat);
   const tavern = effectiveTavernHistory(state, chat, memoryPresetFor(state, chat));
   const tavernFloorLabel = tavern.floors > 0 ? `${tavern.floors} 层原文` : '全部原文';
@@ -21681,20 +21748,8 @@ function settingsBody(ctx, chatId) {
         <div class="mp-group-box">
           ${chatSetRow(chat.id, {
             iconName: 'reply', title: '回复预设',
-            sub: replySub, act: 'ts-reply', value: replyName,
+            sub: `${replySub} · 行为标签、小剧场也在预设里开关`, act: 'ts-reply', value: replyName,
           })}
-        </div>
-      </div>
-
-      <div class="mp-group">
-        <div class="mp-group-label">行为</div>
-        <div class="mp-group-box">
-          ${chatSetRow(chat.id, { iconName: 'transfer', title: '转账', sub: '允许 TA 在回复里发转账标签', act: 'ts-behavior-toggle', kind: 'transfer', toggle: behavior.transfer })}
-          ${chatSetRow(chat.id, { iconName: 'transfer', title: '红包', sub: '允许 TA 在回复里发红包标签', act: 'ts-behavior-toggle', kind: 'redpacket', toggle: behavior.redpacket })}
-          ${chatSetRow(chat.id, { iconName: 'spark', title: '会员', sub: '允许 TA 送会员或自己开会员', act: 'ts-behavior-toggle', kind: 'membership', toggle: behavior.membership })}
-          ${chatSetRow(chat.id, { iconName: 'plan', title: '约定计划', sub: '允许 TA 发约定，接受后可以完成并写故事', act: 'ts-behavior-toggle', kind: 'plan', toggle: behavior.plan })}
-          ${chatSetRow(chat.id, { iconName: 'contacts', title: '好友申请', sub: '允许 TA 发好友申请，你可以在聊天里通过', act: 'ts-behavior-toggle', kind: 'friend', toggle: behavior.friend })}
-          ${chatSetRow(chat.id, { iconName: 'reply', title: '个签', sub: '允许 TA 改自己的个签', act: 'ts-behavior-toggle', kind: 'signature', toggle: behavior.signature })}
         </div>
       </div>
 
@@ -22315,7 +22370,7 @@ async function runGeneration(ctx, chat, contact, options = {}) {
     if (kind === 'proactive') {
       const text = await ctx.ai.proactive(ctx, chat, contact, pick(poolFor(contact)), { signal: task.abort?.signal });
       bubbles = parseBehaviorReply(text, {
-        from: 'them', allowed: behaviorSettings(ctx.state, chat),
+        from: 'them', allowed: behaviorAllowed(ctx.state, chat),
       }).map(bubble => ({ ...bubble, kind: bubble.kind === 'text' ? 'proactive' : bubble.kind }));
     } else {
       const result = await ctx.ai.reply(ctx, chat, contact, pick(poolFor(contact)), {
@@ -22690,17 +22745,6 @@ const threadSettingsApp = {
       return false;
     }
     const contact = contactById(ctx.state, chat.contactId);
-
-    if (act === 'ts-behavior-toggle') {
-      const key = String(data.kind || '');
-      if (!['transfer', 'redpacket', 'membership', 'plan', 'friend', 'signature'].includes(key)) return true;
-      const current = behaviorSettings(ctx.state, chat);
-      chat.behavior = { ...(chat.behavior || {}), [key]: !current[key] };
-      ctx.save();
-      ctx.rerender();
-      ctx.toast(`${current[key] ? '已关闭' : '已打开'}${key === 'friend' ? '好友申请' : key === 'signature' ? '个签' : key === 'plan' ? '约定计划' : key === 'membership' ? '会员' : key === 'redpacket' ? '红包' : '转账'}`);
-      return true;
-    }
 
     if (act === 'ts-toggle-pin') {
       chat.pinned = !chat.pinned;
@@ -32362,6 +32406,7 @@ const PREVIEW_STATUS = {
   empty: '没有内容',
   duplicate: '内容重复',
   'over-budget': '超出预算',
+  'theater-idle': '这轮不用这个类型',
 };
 
 function previewHtml(preset) {
@@ -33680,7 +33725,7 @@ __mods["meme/reply-context.js"] = function(module, exports, __req){
  * 旧的独立拼装函数已删除，避免出现两套逻辑。
  */
 
-const { replyContextFor, replyItemsFor, replyPresetFor, normalizeReplyContext, normalizeReplyItems, fillPromptTokens, characterCardFor, effectivePhoneHistoryLimit, dayKey, proactivePromptFor, pendingUserMessages, REPLY_LEAD_ID } = __req("meme/data.js");
+const { replyContextFor, replyItemsFor, replyPresetFor, normalizeReplyContext, normalizeReplyItems, fillPromptTokens, characterCardFor, effectivePhoneHistoryLimit, dayKey, proactivePromptFor, pendingUserMessages, REPLY_LEAD_ID, THEATER_PROTOCOL_ID, theaterItemId, theaterKindById } = __req("meme/data.js");
 const { readWorldBook } = __req("meme/host.js");
 const { buildMemoryContext } = __req("meme/memory.js");
 const { behaviorContextText } = __req("meme/behavior.js");
@@ -34016,7 +34061,6 @@ function clockBlock(state = null, now = new Date(), chat = null) {
       '【时间信息】',
       `剧情日期：${world.storyDate || '第 1 天'}`,
       `现在的钟点：${clock}（这个数字跟现实走，日期跟剧情走）`,
-      '角色的手机能看到时间，可以据此判断时段、对方状态和聊天间隔；不要擅自把日期往后跳。',
     ].join('\n');
   }
   const text = now.toLocaleString('zh-CN', {
@@ -34025,7 +34069,6 @@ function clockBlock(state = null, now = new Date(), chat = null) {
   return [
     '【时间信息】',
     `当前时间：${text}`,
-    '角色的手机能看到当前时间，可以据此判断时段、对方状态和聊天间隔。',
   ].join('\n');
 }
 
@@ -34051,7 +34094,6 @@ function emojiBlock(state) {
     '【表情包库】',
     list.join('\n'),
     '[/表情包库]',
-    '角色回复时可以使用这些表情，但不要编造表情库里没有的表情。',
   ].join('\n');
 }
 
@@ -34254,8 +34296,7 @@ async function buildReplyMessages(state, chat, contact, options = {}) {
       && !lastMessage.excluded && !omitIds.has(String(lastMessage.id))
       ? serializeMessage(lastMessage)
       : '');
-  const pendingExtraChars = [options.behaviorPrompt, options.extraPrompt]
-    .reduce((sum, text) => sum + countChars(text), 0);
+  const pendingExtraChars = 0;
 
   for (const item of items) {
     const base = { id: item.id, label: item.label, kind: item.kind };
@@ -34278,6 +34319,24 @@ async function buildReplyMessages(state, chat, contact, options = {}) {
         omitIds: pendingIds.size ? [...pendingIds] : [],
         historyMaxChars,
       });
+    } else if (item.id === THEATER_PROTOCOL_ID || item.id.startsWith('reply_item_theater_')) {
+      /* 小剧场：只有这一轮要写、且类型对得上，才注入对应条目。 */
+      const kind = theaterKindById(options.theaterKind || '');
+      const genre = theaterKindById(kind.id);
+      const isProtocol = item.id === THEATER_PROTOCOL_ID;
+      if (!options.theaterKind || (!isProtocol && item.id !== theaterItemId(kind.id))) {
+        reportItems.push({ ...base, status: 'theater-idle', chars: 0, reason: options.theaterKind ? `这轮选的是${genre.label}` : '这轮不写小剧场' });
+        continue;
+      }
+      const raw = fillPromptTokens(item.content, state, chat);
+      const text = isProtocol
+        ? raw
+          .replace(/\{\{类型\}\}/g, genre.label)
+          .replace(/\{\{小节\}\}/g, genre.titles.join('、'))
+          .replace(/\{\{小节1\}\}/g, genre.titles[0] || '')
+          .replace(/\{\{小节2\}\}/g, genre.titles[1] || '')
+        : raw;
+      block = { text: text.trim(), status: 'injected', reason: '' };
     } else {
       /* 场景提示是普通条目；主动开口时用主动提示词顶替它的内容，位置和开关照旧。 */
       const text = (item.id === REPLY_LEAD_ID && options.lead
@@ -34310,13 +34369,7 @@ async function buildReplyMessages(state, chat, contact, options = {}) {
     reportItems.push({ ...base, status: 'injected', chars: countChars(content), reason: block.reason || '' });
   }
 
-  /* 行为标签：只把当前打开的转账 / 计划 / 会员等写进系统提示，关掉的就不教模型。 */
-  if (options.behaviorPrompt) messages.push({ role: 'system', content: String(options.behaviorPrompt), source: '行为提示', group: 'rule' });
-
-  /* 小剧场放在全部预设条目之后、最后一条聊天之前，避免被前面的回复格式/行为条目盖掉。 */
-  if (options.extraPrompt) {
-    messages.push({ role: 'system', content: String(options.extraPrompt), source: '小剧场', group: 'theater' });
-  }
+  /* 行为标签和小剧场都已经是预设条目，这里不再额外拼系统提示。 */
 
   let lastUserText = '';
   if (pendingUserText) {
@@ -34374,7 +34427,7 @@ __mods["meme/index.js"] = function(module, exports, __req){
  */
 
 const { createStore } = __req("meme/store.js");
-const { normalize, emptyState, demoState, syncTavernContacts, chatFor, chatsOf, llmPresetFor, replyContextFor, replyPresetFor, pushMessage, extrasEnabledFor, theaterPrompt, theaterKindFor, splitTheaterBlocks, dayKey, theatersOf, setContactAvatar } = __req("meme/data.js");
+const { normalize, emptyState, demoState, syncTavernContacts, chatFor, chatsOf, llmPresetFor, replyContextFor, replyPresetFor, pushMessage, extrasEnabledFor, theaterKindFor, splitTheaterBlocks, dayKey, theatersOf, setContactAvatar, behaviorAllowed } = __req("meme/data.js");
 const { createShell, applyWall, applyLook } = __req("meme/shell.js");
 const { readTavernCharacters, readCharacterBooks, setWorldEntryEnabled, readWorldBookNames, readUserAvatar, readTavernPersonas, readTavernCards, writeTavernPersona, readTavernApi, listTavernModels, generate, probeHost, countTextTokens, readLatestTavernChat, readOpenTavernChat } = __req("meme/host.js");
 const { chatApp, worldChatApp, threadApp, threadSettingsApp } = __req("meme/apps/chat.js");
@@ -34383,7 +34436,7 @@ const { photoApp } = __req("meme/apps/photo.js");
 const { buildMemoryContext } = __req("meme/memory.js");
 const { installWorld, isWorldChat } = __req("meme/world.js");
 const { buildReplyMessages, transcript, proactiveLead, diaryTranscriptForMessages, characterBlock, sceneBlock, userBlock } = __req("meme/reply-context.js");
-const { behaviorPrompt, behaviorSettings, parseBehaviorReply } = __req("meme/behavior.js");
+const { behaviorSettings, parseBehaviorReply } = __req("meme/behavior.js");
 const { DIARY_OUTPUT_PROTOCOL, diaryFingerprint, diaryContextMessages, diaryParamsFingerprint } = __req("meme/diary.js");
 const { diaryApp, threadDiaryApp } = __req("meme/apps/diary.js");
 const { contactsApp, contactApp } = __req("meme/apps/contacts.js");
@@ -34584,10 +34637,10 @@ function makeAi(getState) {
     const built = await buildReplyMessages(state, chat, contact, {
       presetOverride: options.presetOverride,
       memoryText: String(storyBlock?.text || ''),
-      /* 普通回复的场景提示写在预设条目里；只有主动开口要临时顶替它。 */
+      /* 普通回复的场景提示写在预设条目里；只有主动开口要临时顶替它。
+         行为标签和小剧场也是条目，这里只传这一轮选中的小剧场类型。 */
       lead: options.proactive ? proactiveLead(state, contact, chat) : '',
-      extraPrompt: wantsTheater ? theaterPrompt(contact?.name, theaterKind) : '',
-      behaviorPrompt: behaviorPrompt(state, chat),
+      theaterKind: wantsTheater ? theaterKind : '',
       proactive: Boolean(options.proactive),
       omitLastUser: Boolean(options.omitLastUser),
       omitPending: Boolean(options.omitPending),
@@ -34605,7 +34658,7 @@ function makeAi(getState) {
       const content = wantsTheater ? splitTheaterBlocks(result.text, contact?.name).text : result.text;
       const bubbles = parseBehaviorReply(content, {
         from: 'them',
-        allowed: behaviorSettings(state, chat),
+        allowed: behaviorAllowed(state, chat),
       });
       return {
         text: bubbles.map(item => item.text || '').join('\n'),

@@ -4,7 +4,7 @@
  */
 
 import { createStore } from './store.js';
-import { normalize, emptyState, demoState, syncTavernContacts, chatFor, chatsOf, llmPresetFor, replyContextFor, replyPresetFor, pushMessage, extrasEnabledFor, theaterPrompt, theaterKindFor, splitTheaterBlocks, dayKey, theatersOf, setContactAvatar } from './data.js';
+import { normalize, emptyState, demoState, syncTavernContacts, chatFor, chatsOf, llmPresetFor, replyContextFor, replyPresetFor, pushMessage, extrasEnabledFor, theaterKindFor, splitTheaterBlocks, dayKey, theatersOf, setContactAvatar, behaviorAllowed } from './data.js';
 import { createShell, applyWall, applyLook } from './shell.js';
 import { readTavernCharacters, readCharacterBooks, setWorldEntryEnabled, readWorldBookNames, readUserAvatar, readTavernPersonas, readTavernCards, writeTavernPersona, readTavernApi, listTavernModels, generate, probeHost, countTextTokens, readLatestTavernChat, readOpenTavernChat } from './host.js';
 import { chatApp, worldChatApp, threadApp, threadSettingsApp } from './apps/chat.js';
@@ -13,7 +13,7 @@ import { photoApp } from './apps/photo.js';
 import { buildMemoryContext } from './memory.js';
 import { installWorld, isWorldChat } from './world.js';
 import { buildReplyMessages, transcript, proactiveLead, diaryTranscriptForMessages, characterBlock, sceneBlock, userBlock } from './reply-context.js';
-import { behaviorPrompt, behaviorSettings, parseBehaviorReply } from './behavior.js';
+import { behaviorSettings, parseBehaviorReply } from './behavior.js';
 import { DIARY_OUTPUT_PROTOCOL, diaryFingerprint, diaryContextMessages, diaryParamsFingerprint } from './diary.js';
 import { diaryApp, threadDiaryApp } from './apps/diary.js';
 import { contactsApp, contactApp } from './apps/contacts.js';
@@ -214,10 +214,10 @@ function makeAi(getState) {
     const built = await buildReplyMessages(state, chat, contact, {
       presetOverride: options.presetOverride,
       memoryText: String(storyBlock?.text || ''),
-      /* 普通回复的场景提示写在预设条目里；只有主动开口要临时顶替它。 */
+      /* 普通回复的场景提示写在预设条目里；只有主动开口要临时顶替它。
+         行为标签和小剧场也是条目，这里只传这一轮选中的小剧场类型。 */
       lead: options.proactive ? proactiveLead(state, contact, chat) : '',
-      extraPrompt: wantsTheater ? theaterPrompt(contact?.name, theaterKind) : '',
-      behaviorPrompt: behaviorPrompt(state, chat),
+      theaterKind: wantsTheater ? theaterKind : '',
       proactive: Boolean(options.proactive),
       omitLastUser: Boolean(options.omitLastUser),
       omitPending: Boolean(options.omitPending),
@@ -235,7 +235,7 @@ function makeAi(getState) {
       const content = wantsTheater ? splitTheaterBlocks(result.text, contact?.name).text : result.text;
       const bubbles = parseBehaviorReply(content, {
         from: 'them',
-        allowed: behaviorSettings(state, chat),
+        allowed: behaviorAllowed(state, chat),
       });
       return {
         text: bubbles.map(item => item.text || '').join('\n'),

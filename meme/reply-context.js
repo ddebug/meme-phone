@@ -4,7 +4,7 @@
  * 旧的独立拼装函数已删除，避免出现两套逻辑。
  */
 
-import { replyContextFor, replyItemsFor, replyPresetFor, normalizeReplyContext, normalizeReplyItems, fillPromptTokens, characterCardFor, effectivePhoneHistoryLimit, dayKey, proactivePromptFor, pendingUserMessages, REPLY_LEAD_ID } from './data.js';
+import { replyContextFor, replyItemsFor, replyPresetFor, normalizeReplyContext, normalizeReplyItems, fillPromptTokens, characterCardFor, effectivePhoneHistoryLimit, dayKey, proactivePromptFor, pendingUserMessages, REPLY_LEAD_ID, THEATER_PROTOCOL_ID, theaterItemId, theaterKindById } from './data.js';
 import { readWorldBook } from './host.js';
 import { buildMemoryContext } from './memory.js';
 import { behaviorContextText } from './behavior.js';
@@ -340,7 +340,6 @@ export function clockBlock(state = null, now = new Date(), chat = null) {
       '【时间信息】',
       `剧情日期：${world.storyDate || '第 1 天'}`,
       `现在的钟点：${clock}（这个数字跟现实走，日期跟剧情走）`,
-      '角色的手机能看到时间，可以据此判断时段、对方状态和聊天间隔；不要擅自把日期往后跳。',
     ].join('\n');
   }
   const text = now.toLocaleString('zh-CN', {
@@ -349,7 +348,6 @@ export function clockBlock(state = null, now = new Date(), chat = null) {
   return [
     '【时间信息】',
     `当前时间：${text}`,
-    '角色的手机能看到当前时间，可以据此判断时段、对方状态和聊天间隔。',
   ].join('\n');
 }
 
@@ -375,7 +373,6 @@ export function emojiBlock(state) {
     '【表情包库】',
     list.join('\n'),
     '[/表情包库]',
-    '角色回复时可以使用这些表情，但不要编造表情库里没有的表情。',
   ].join('\n');
 }
 
@@ -578,8 +575,7 @@ export async function buildReplyMessages(state, chat, contact, options = {}) {
       && !lastMessage.excluded && !omitIds.has(String(lastMessage.id))
       ? serializeMessage(lastMessage)
       : '');
-  const pendingExtraChars = [options.behaviorPrompt, options.extraPrompt]
-    .reduce((sum, text) => sum + countChars(text), 0);
+  const pendingExtraChars = 0;
 
   for (const item of items) {
     const base = { id: item.id, label: item.label, kind: item.kind };
@@ -602,6 +598,24 @@ export async function buildReplyMessages(state, chat, contact, options = {}) {
         omitIds: pendingIds.size ? [...pendingIds] : [],
         historyMaxChars,
       });
+    } else if (item.id === THEATER_PROTOCOL_ID || item.id.startsWith('reply_item_theater_')) {
+      /* 小剧场：只有这一轮要写、且类型对得上，才注入对应条目。 */
+      const kind = theaterKindById(options.theaterKind || '');
+      const genre = theaterKindById(kind.id);
+      const isProtocol = item.id === THEATER_PROTOCOL_ID;
+      if (!options.theaterKind || (!isProtocol && item.id !== theaterItemId(kind.id))) {
+        reportItems.push({ ...base, status: 'theater-idle', chars: 0, reason: options.theaterKind ? `这轮选的是${genre.label}` : '这轮不写小剧场' });
+        continue;
+      }
+      const raw = fillPromptTokens(item.content, state, chat);
+      const text = isProtocol
+        ? raw
+          .replace(/\{\{类型\}\}/g, genre.label)
+          .replace(/\{\{小节\}\}/g, genre.titles.join('、'))
+          .replace(/\{\{小节1\}\}/g, genre.titles[0] || '')
+          .replace(/\{\{小节2\}\}/g, genre.titles[1] || '')
+        : raw;
+      block = { text: text.trim(), status: 'injected', reason: '' };
     } else {
       /* 场景提示是普通条目；主动开口时用主动提示词顶替它的内容，位置和开关照旧。 */
       const text = (item.id === REPLY_LEAD_ID && options.lead
@@ -634,13 +648,7 @@ export async function buildReplyMessages(state, chat, contact, options = {}) {
     reportItems.push({ ...base, status: 'injected', chars: countChars(content), reason: block.reason || '' });
   }
 
-  /* 行为标签：只把当前打开的转账 / 计划 / 会员等写进系统提示，关掉的就不教模型。 */
-  if (options.behaviorPrompt) messages.push({ role: 'system', content: String(options.behaviorPrompt), source: '行为提示', group: 'rule' });
-
-  /* 小剧场放在全部预设条目之后、最后一条聊天之前，避免被前面的回复格式/行为条目盖掉。 */
-  if (options.extraPrompt) {
-    messages.push({ role: 'system', content: String(options.extraPrompt), source: '小剧场', group: 'theater' });
-  }
+  /* 行为标签和小剧场都已经是预设条目，这里不再额外拼系统提示。 */
 
   let lastUserText = '';
   if (pendingUserText) {

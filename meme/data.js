@@ -5,7 +5,7 @@
  * 数据结构刻意保持扁平，避免旧版那种「十个模块共享一个巨型对象、谁都改它」的局面。
  */
 
-import { FULL_REPLY_ITEM_DEFS, LEGACY_SINGLE_REPLY_FORMAT, LEGACY_NATURAL_REPLY_INSTRUCTION, LEGACY_MIND_PROMPT, LEGACY_TURN_MIND_PROMPT, LEGACY_PER_BUBBLE_MIND_PROMPT, MIND_PROMPT, NATURAL_REPLY_INSTRUCTION, MULTI_BUBBLE_REPLY_FORMAT, DEFAULT_PROACTIVE_PROMPT, PROACTIVE_PROMPT_MAX_LENGTH } from './preset-defaults.js';
+import { FULL_REPLY_ITEM_DEFS, LEGACY_SINGLE_REPLY_FORMAT, LEGACY_NATURAL_REPLY_INSTRUCTION, LEGACY_MIND_PROMPT, LEGACY_TURN_MIND_PROMPT, LEGACY_PER_BUBBLE_MIND_PROMPT, MIND_PROMPT, NATURAL_REPLY_INSTRUCTION, MULTI_BUBBLE_REPLY_FORMAT, DEFAULT_PROACTIVE_PROMPT, PROACTIVE_PROMPT_MAX_LENGTH, REPLY_LEAD_PROMPT } from './preset-defaults.js';
 import { normalizeBehavior, behaviorPreview } from './behavior.js';
 
 export const SCHEMA_VERSION = 3;
@@ -32,6 +32,29 @@ export const DEFAULT_REPLY_CONTEXT = {
 
 /** 回复指令在条目列表里的固定 id：它是普通条目，不再单独置顶。 */
 export const REPLY_INSTRUCTION_ID = 'reply_item_main';
+
+/** 场景提示在条目列表里的固定 id：和普通条目一样可见、可改、可关。 */
+export const REPLY_LEAD_ID = 'reply_item_lead';
+
+/** 普通回复的场景提示条目；主动开口时内容换成主动提示词，位置不变。 */
+export function replyLeadItem(content = REPLY_LEAD_PROMPT) {
+  return {
+    id: REPLY_LEAD_ID,
+    label: '场景提示',
+    role: 'system',
+    kind: 'chat',
+    auto: '',
+    app: '',
+    content: String(content || '').trim().slice(0, 4000),
+    enabled: true,
+    editable: true,
+    /* 固定条目：列表里始终保留，避免「看不见的提示词」又回来了。 */
+    deletable: false,
+    note: '每轮最先发；{{char}} 换成当前联系人',
+    group: 'group_chat',
+    order: -1,
+  };
+}
 
 export function replyInstructionItem(content, order = 2.5) {
   return {
@@ -326,9 +349,9 @@ function contextItem(key, overrides = {}) {
   };
 }
 
-/** 完整默认条目：acsus 24 条 + meme 的世界书/记忆/场景 + 一条本机格式兜底。 */
+/** 完整默认条目：场景提示 + acsus 24 条 + meme 的世界书/记忆/场景 + 一条本机格式兜底。 */
 export function defaultReplyItems() {
-  return FULL_REPLY_ITEM_DEFS.map((def, index) => {
+  const items = FULL_REPLY_ITEM_DEFS.map((def, index) => {
     if (def.context) {
       return contextItem(def.context, {
         label: def.label,
@@ -352,6 +375,8 @@ export function defaultReplyItems() {
       order: index,
     };
   });
+  /* 场景提示固定排第一：order = -1，其余条目的相对顺序不变。 */
+  return [replyLeadItem(), ...items];
 }
 
 /** 旧版三套内置预设的 13 条默认条目；只用于一次性升级，用户自建预设不动。 */
@@ -421,9 +446,9 @@ export function normalizeReplyItems(raw, rawContext) {
     if (seenAuto.has(key)) return;
     items.push(contextItem(key, { enabled: context[key] !== false }));
   });
-  /* 旧版本创建的预设没有「回复格式要求 / 心理活动与潜台词 / 尾部」，补上这几条固定条目；
+  /* 旧版本创建的预设没有「场景提示 / 回复格式要求 / 心理活动与潜台词 / 尾部」，补上这几条固定条目；
    * 其他聊天条目可能被用户删过，不强行加回来。 */
-  ['reply_item_format', 'reply_item_mind', 'reply_item_footer'].forEach(id => {
+  [REPLY_LEAD_ID, 'reply_item_format', 'reply_item_mind', 'reply_item_footer'].forEach(id => {
     if (items.some(item => item.id === id)) return;
     const fixed = defaultReplyItems().find(item => item.id === id);
     if (fixed) items.push({ ...fixed });

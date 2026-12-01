@@ -149,6 +149,10 @@ body {
   height: 100%;
   border-radius: 46px;
   overflow: hidden;
+  /* iOS Safari 里带 backdrop-filter 的子层会绕过祖先的圆角裁剪，
+     页面白底就从手机弧边方着露出来。clip-path 对所有后代一视同仁，
+     包括合成层，这里按同一个 46px 弧把整块屏裁掉。 */
+  clip-path: inset(0 round 46px);
   background: var(--page);
   isolation: isolate;
 }
@@ -1025,6 +1029,9 @@ body {
   z-index: 20;
   display: flex;
   flex-direction: column;
+  /* 页面自己也是铺满屏的一层：自带圆角，别指望只靠父级裁剪 */
+  border-radius: inherit;
+  overflow: hidden;
   background: linear-gradient(180deg, rgba(251, 249, 254, .955), rgba(246, 243, 251, .97));
   backdrop-filter: blur(26px) saturate(130%);
   -webkit-backdrop-filter: blur(26px) saturate(130%);
@@ -3013,6 +3020,8 @@ body {
   position: absolute;
   inset: 0;
   z-index: 60;
+  border-radius: inherit;
+  overflow: hidden;
   background: rgba(58, 50, 88, .32);
   backdrop-filter: blur(3px);
   -webkit-backdrop-filter: blur(3px);
@@ -10122,6 +10131,9 @@ __mods["meme/preset-defaults.js"] = function(module, exports, __req){
 const LEGACY_SINGLE_REPLY_FORMAT = '[回复格式要求]\n只输出角色要发的那一条消息。不要加角色名、时间、序号、冒号，也不要写旁白、括号动作或场景描写。\n[/回复格式要求]';
 const LEGACY_NATURAL_REPLY_INSTRUCTION = '像平时发微信一样回消息：口语、短句，一次只回一两句。不要写旁白、括号里的动作，也不要写成小说段落。';
 const NATURAL_REPLY_INSTRUCTION = '像平时发微信一样聊天：口语、短句，按意思自然分成多个气泡，不把一整轮回复挤在同一条里。通常发2～5条；简单回应也可以只发1条，不为凑数重复或强行追问。每个气泡独占一行，统一放在[消息]与[/消息]之间。不要写旁白、括号动作或小说段落。';
+/* 普通回复的「场景提示」：原来硬编码在组装函数里，列表里看不到也改不了；现在是一条普通条目。
+   {{char}} 在请求时换成当前联系人。 */
+const REPLY_LEAD_PROMPT = '你在扮演「{{char}}」，用手机自然聊天。按当前回复预设的格式组织这一轮回复，可以分多个气泡，不限于一条；只扮演当前角色。';
 const MULTI_BUBBLE_REPLY_FORMAT = '[回复格式要求]\n参考即时通讯的发消息方式，一行一个气泡，空行忽略；按语义自然拆分，通常2～5条，简单回应可只发1条，不为凑数重复。\n只输出当前角色这一轮要发的内容，用[消息]和[/消息]包住，例如：\n[消息]\n刚刚忙完\n你吃饭了吗\n[/消息]\n不要添加角色名、时间戳、序号或代码块；不要写旁白、括号动作、场景描写，也不要代替用户或其他角色发言。每条可用的表情或行为标签单独占一行，且只使用本会话已开启的标签。\n[/回复格式要求]';
 
 /* 心理活动 / 潜台词是藏在气泡后面的两层含义：只有用户点开才看得到，不算聊天气泡。
@@ -10340,6 +10352,7 @@ const FULL_REPLY_ITEM_DEFS = [
 exports["LEGACY_SINGLE_REPLY_FORMAT"] = LEGACY_SINGLE_REPLY_FORMAT;
 exports["LEGACY_NATURAL_REPLY_INSTRUCTION"] = LEGACY_NATURAL_REPLY_INSTRUCTION;
 exports["NATURAL_REPLY_INSTRUCTION"] = NATURAL_REPLY_INSTRUCTION;
+exports["REPLY_LEAD_PROMPT"] = REPLY_LEAD_PROMPT;
 exports["MULTI_BUBBLE_REPLY_FORMAT"] = MULTI_BUBBLE_REPLY_FORMAT;
 exports["LEGACY_MIND_PROMPT"] = LEGACY_MIND_PROMPT;
 exports["LEGACY_TURN_MIND_PROMPT"] = LEGACY_TURN_MIND_PROMPT;
@@ -11071,7 +11084,7 @@ __mods["meme/data.js"] = function(module, exports, __req){
  * 数据结构刻意保持扁平，避免旧版那种「十个模块共享一个巨型对象、谁都改它」的局面。
  */
 
-const { FULL_REPLY_ITEM_DEFS, LEGACY_SINGLE_REPLY_FORMAT, LEGACY_NATURAL_REPLY_INSTRUCTION, LEGACY_MIND_PROMPT, LEGACY_TURN_MIND_PROMPT, LEGACY_PER_BUBBLE_MIND_PROMPT, MIND_PROMPT, NATURAL_REPLY_INSTRUCTION, MULTI_BUBBLE_REPLY_FORMAT, DEFAULT_PROACTIVE_PROMPT, PROACTIVE_PROMPT_MAX_LENGTH } = __req("meme/preset-defaults.js");
+const { FULL_REPLY_ITEM_DEFS, LEGACY_SINGLE_REPLY_FORMAT, LEGACY_NATURAL_REPLY_INSTRUCTION, LEGACY_MIND_PROMPT, LEGACY_TURN_MIND_PROMPT, LEGACY_PER_BUBBLE_MIND_PROMPT, MIND_PROMPT, NATURAL_REPLY_INSTRUCTION, MULTI_BUBBLE_REPLY_FORMAT, DEFAULT_PROACTIVE_PROMPT, PROACTIVE_PROMPT_MAX_LENGTH, REPLY_LEAD_PROMPT } = __req("meme/preset-defaults.js");
 const { normalizeBehavior, behaviorPreview } = __req("meme/behavior.js");
 
 const SCHEMA_VERSION = 3;
@@ -11098,6 +11111,29 @@ const DEFAULT_REPLY_CONTEXT = {
 
 /** 回复指令在条目列表里的固定 id：它是普通条目，不再单独置顶。 */
 const REPLY_INSTRUCTION_ID = 'reply_item_main';
+
+/** 场景提示在条目列表里的固定 id：和普通条目一样可见、可改、可关。 */
+const REPLY_LEAD_ID = 'reply_item_lead';
+
+/** 普通回复的场景提示条目；主动开口时内容换成主动提示词，位置不变。 */
+function replyLeadItem(content = REPLY_LEAD_PROMPT) {
+  return {
+    id: REPLY_LEAD_ID,
+    label: '场景提示',
+    role: 'system',
+    kind: 'chat',
+    auto: '',
+    app: '',
+    content: String(content || '').trim().slice(0, 4000),
+    enabled: true,
+    editable: true,
+    /* 固定条目：列表里始终保留，避免「看不见的提示词」又回来了。 */
+    deletable: false,
+    note: '每轮最先发；{{char}} 换成当前联系人',
+    group: 'group_chat',
+    order: -1,
+  };
+}
 
 function replyInstructionItem(content, order = 2.5) {
   return {
@@ -11392,9 +11428,9 @@ function contextItem(key, overrides = {}) {
   };
 }
 
-/** 完整默认条目：acsus 24 条 + meme 的世界书/记忆/场景 + 一条本机格式兜底。 */
+/** 完整默认条目：场景提示 + acsus 24 条 + meme 的世界书/记忆/场景 + 一条本机格式兜底。 */
 function defaultReplyItems() {
-  return FULL_REPLY_ITEM_DEFS.map((def, index) => {
+  const items = FULL_REPLY_ITEM_DEFS.map((def, index) => {
     if (def.context) {
       return contextItem(def.context, {
         label: def.label,
@@ -11418,6 +11454,8 @@ function defaultReplyItems() {
       order: index,
     };
   });
+  /* 场景提示固定排第一：order = -1，其余条目的相对顺序不变。 */
+  return [replyLeadItem(), ...items];
 }
 
 /** 旧版三套内置预设的 13 条默认条目；只用于一次性升级，用户自建预设不动。 */
@@ -11487,9 +11525,9 @@ function normalizeReplyItems(raw, rawContext) {
     if (seenAuto.has(key)) return;
     items.push(contextItem(key, { enabled: context[key] !== false }));
   });
-  /* 旧版本创建的预设没有「回复格式要求 / 心理活动与潜台词 / 尾部」，补上这几条固定条目；
+  /* 旧版本创建的预设没有「场景提示 / 回复格式要求 / 心理活动与潜台词 / 尾部」，补上这几条固定条目；
    * 其他聊天条目可能被用户删过，不强行加回来。 */
-  ['reply_item_format', 'reply_item_mind', 'reply_item_footer'].forEach(id => {
+  [REPLY_LEAD_ID, 'reply_item_format', 'reply_item_mind', 'reply_item_footer'].forEach(id => {
     if (items.some(item => item.id === id)) return;
     const fixed = defaultReplyItems().find(item => item.id === id);
     if (fixed) items.push({ ...fixed });
@@ -13432,6 +13470,8 @@ function normalize(raw) {
 exports["SCHEMA_VERSION"] = SCHEMA_VERSION;
 exports["DEFAULT_REPLY_CONTEXT"] = DEFAULT_REPLY_CONTEXT;
 exports["REPLY_INSTRUCTION_ID"] = REPLY_INSTRUCTION_ID;
+exports["REPLY_LEAD_ID"] = REPLY_LEAD_ID;
+exports["replyLeadItem"] = replyLeadItem;
 exports["replyInstructionItem"] = replyInstructionItem;
 exports["withReplyInstruction"] = withReplyInstruction;
 exports["MESSAGE_INNER_MAX"] = MESSAGE_INNER_MAX;
@@ -33640,7 +33680,7 @@ __mods["meme/reply-context.js"] = function(module, exports, __req){
  * 旧的独立拼装函数已删除，避免出现两套逻辑。
  */
 
-const { replyContextFor, replyItemsFor, replyPresetFor, normalizeReplyContext, normalizeReplyItems, fillPromptTokens, characterCardFor, effectivePhoneHistoryLimit, dayKey, proactivePromptFor, pendingUserMessages } = __req("meme/data.js");
+const { replyContextFor, replyItemsFor, replyPresetFor, normalizeReplyContext, normalizeReplyItems, fillPromptTokens, characterCardFor, effectivePhoneHistoryLimit, dayKey, proactivePromptFor, pendingUserMessages, REPLY_LEAD_ID } = __req("meme/data.js");
 const { readWorldBook } = __req("meme/host.js");
 const { buildMemoryContext } = __req("meme/memory.js");
 const { behaviorContextText } = __req("meme/behavior.js");
@@ -33652,11 +33692,6 @@ const { isWorldChat } = __req("meme/world.js");
 
 const FULL_PUNCT = '，。！？；：“”‘’、（）《》【】〈〉…—·「」『』～';
 const CJK_RE = /[\u3400-\u9fff\uf900-\ufaff\u3040-\u30ff\uac00-\ud7af]/u;
-
-/** 普通回复的场景提示；预览与实际发送共用，避免两套文案。 */
-function replyLead(contact) {
-  return `你在扮演「${contact?.name || '对方'}」，用手机自然聊天。按当前回复预设的格式组织这一轮回复，可以分多个气泡，不限于一条；只扮演当前角色。`;
-}
 
 /** 主动开口的场景提示；预览与实际发送共用，阈值与真实沉默时长分开。 */
 function proactiveLead(state, contact, chat = null, now = new Date()) {
@@ -34192,7 +34227,11 @@ async function buildReplyMessages(state, chat, contact, options = {}) {
   }
   const memoryText = memoryAllowed ? String(options.memoryText || '') : '';
 
-  if (options.lead) messages.push({ role: 'system', content: options.lead, source: '场景提示', group: 'rule' });
+  /* 场景提示不再单独塞一条：它是预设里的普通条目，主动开口时把内容换成主动提示词。 */
+  const hasLeadItem = items.some(item => item.id === REPLY_LEAD_ID);
+  if (options.lead && !hasLeadItem) {
+    messages.push({ role: 'system', content: String(options.lead), source: '场景提示', group: 'rule' });
+  }
 
   const seen = new Set();
   let used = 0;
@@ -34240,7 +34279,10 @@ async function buildReplyMessages(state, chat, contact, options = {}) {
         historyMaxChars,
       });
     } else {
-      const text = fillPromptTokens(item.content, state, chat).trim();
+      /* 场景提示是普通条目；主动开口时用主动提示词顶替它的内容，位置和开关照旧。 */
+      const text = (item.id === REPLY_LEAD_ID && options.lead
+        ? String(options.lead)
+        : fillPromptTokens(item.content, state, chat)).trim();
       block = { text, status: text ? 'injected' : 'empty', reason: text ? '' : '条目内容是空的' };
     }
 
@@ -34308,7 +34350,6 @@ async function buildReplyMessages(state, chat, contact, options = {}) {
   };
 }
 
-exports["replyLead"] = replyLead;
 exports["proactiveLead"] = proactiveLead;
 exports["countChars"] = countChars;
 exports["estimateTokens"] = estimateTokens;
@@ -34341,7 +34382,7 @@ const { favoritesApp } = __req("meme/apps/favorites.js");
 const { photoApp } = __req("meme/apps/photo.js");
 const { buildMemoryContext } = __req("meme/memory.js");
 const { installWorld, isWorldChat } = __req("meme/world.js");
-const { buildReplyMessages, transcript, replyLead, proactiveLead, diaryTranscriptForMessages, characterBlock, sceneBlock, userBlock } = __req("meme/reply-context.js");
+const { buildReplyMessages, transcript, proactiveLead, diaryTranscriptForMessages, characterBlock, sceneBlock, userBlock } = __req("meme/reply-context.js");
 const { behaviorPrompt, behaviorSettings, parseBehaviorReply } = __req("meme/behavior.js");
 const { DIARY_OUTPUT_PROTOCOL, diaryFingerprint, diaryContextMessages, diaryParamsFingerprint } = __req("meme/diary.js");
 const { diaryApp, threadDiaryApp } = __req("meme/apps/diary.js");
@@ -34543,7 +34584,8 @@ function makeAi(getState) {
     const built = await buildReplyMessages(state, chat, contact, {
       presetOverride: options.presetOverride,
       memoryText: String(storyBlock?.text || ''),
-      lead: options.proactive ? proactiveLead(state, contact, chat) : replyLead(contact),
+      /* 普通回复的场景提示写在预设条目里；只有主动开口要临时顶替它。 */
+      lead: options.proactive ? proactiveLead(state, contact, chat) : '',
       extraPrompt: wantsTheater ? theaterPrompt(contact?.name, theaterKind) : '',
       behaviorPrompt: behaviorPrompt(state, chat),
       proactive: Boolean(options.proactive),

@@ -31,13 +31,13 @@ function findItem(items, id) {
   return items.find(item => item.id === id);
 }
 
-/* 1. 默认预设：完整 24 条 + meme 三条上下文 + 格式兜底 + 心理活动与潜台词 */
+/* 1. 默认预设：场景提示 + 完整 24 条 + meme 三条上下文 + 格式兜底 + 心理活动与潜台词 */
 {
   const items = defaultReplyItems();
-  ok(items.length === 29, '默认条目共 29 条');
+  ok(items.length === 30, '默认条目共 30 条');
   ok(items.filter(item => item.kind === 'context').length === 9, '九类上下文都在');
   const labels = items.map(item => item.label);
-  ['头部', 'QQ聊天任务', 'QQ聊天行为要求', '用户角色设定', '个签历史 - 用户个性签名',
+  ['场景提示', '头部', 'QQ聊天任务', 'QQ聊天行为要求', '用户角色设定', '个签历史 - 用户个性签名',
     '角色档案 - 人设、历史记录、线下剧情等', '手机相关记录 - 占位符', '表情包库',
     '历史小手机消息', '历史酒馆消息', '收藏夹消息', '约定计划', '修改个性签名', '戳一戳消息',
     '撤回消息', '引用消息', '转账', '会员', '关注用户的消息细节', '时间信息',
@@ -286,7 +286,7 @@ function findItem(items, id) {
   const mine = merged.settings.reply.presets.find(preset => preset.id === 'reply_mine');
   const builtInMain = builtIn.items.find(item => item.id === REPLY_INSTRUCTION_ID);
   const mineMain = mine.items.find(item => item.id === REPLY_INSTRUCTION_ID);
-  ok(builtIn.items.length === 30, '旧内置预设升级为 30 条');
+  ok(builtIn.items.length === 31, '旧内置预设升级为 31 条（含场景提示和回复指令）');
   ok(builtInMain?.content === '旧回复指令', '旧回复指令迁进普通条目');
   ok(!builtIn.text, '旧内置预设不再单独存回复指令');
   ok(mine.items.some(item => item.id === 'reply_item_custom'), '用户自建预设不被覆盖');

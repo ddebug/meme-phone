@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { emptyState, normalize, chatFor, pushMessage, REPLY_INSTRUCTION_ID } from '../meme/data.js';
 import { LEGACY_SINGLE_REPLY_FORMAT, LEGACY_NATURAL_REPLY_INSTRUCTION, NATURAL_REPLY_INSTRUCTION, MULTI_BUBBLE_REPLY_FORMAT } from '../meme/preset-defaults.js';
-import { buildReplyMessages, replyLead, proactiveLead } from '../meme/reply-context.js';
+import { buildReplyMessages, proactiveLead } from '../meme/reply-context.js';
 import { parseBehaviorReply } from '../meme/behavior.js';
 import { threadApp, __resetGenerationsForTests } from '../meme/apps/chat.js';
 
@@ -33,7 +33,7 @@ function assertMultiBubblePrompt(messages) {
 test('多气泡：新建预设及普通回复开头不再互相冲突', async () => {
   const { state, chat, contact } = fixture();
   pushMessage(state, chat.id, { from: 'me', text: '今天怎么样' });
-  const result = await buildReplyMessages(state, chat, contact, { memoryText: '', lead: replyLead(contact) });
+  const result = await buildReplyMessages(state, chat, contact, { memoryText: '' });
   assertMultiBubblePrompt(result.messages);
 });
 

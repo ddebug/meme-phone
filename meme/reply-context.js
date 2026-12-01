@@ -4,7 +4,7 @@
  * 旧的独立拼装函数已删除，避免出现两套逻辑。
  */
 
-import { replyContextFor, replyItemsFor, replyPresetFor, normalizeReplyContext, normalizeReplyItems, fillPromptTokens, characterCardFor, effectivePhoneHistoryLimit, dayKey, proactivePromptFor, pendingUserMessages } from './data.js';
+import { replyContextFor, replyItemsFor, replyPresetFor, normalizeReplyContext, normalizeReplyItems, fillPromptTokens, characterCardFor, effectivePhoneHistoryLimit, dayKey, proactivePromptFor, pendingUserMessages, REPLY_LEAD_ID } from './data.js';
 import { readWorldBook } from './host.js';
 import { buildMemoryContext } from './memory.js';
 import { behaviorContextText } from './behavior.js';
@@ -16,11 +16,6 @@ import { isWorldChat } from './world.js';
 
 const FULL_PUNCT = '，。！？；：“”‘’、（）《》【】〈〉…—·「」『』～';
 const CJK_RE = /[\u3400-\u9fff\uf900-\ufaff\u3040-\u30ff\uac00-\ud7af]/u;
-
-/** 普通回复的场景提示；预览与实际发送共用，避免两套文案。 */
-export function replyLead(contact) {
-  return `你在扮演「${contact?.name || '对方'}」，用手机自然聊天。按当前回复预设的格式组织这一轮回复，可以分多个气泡，不限于一条；只扮演当前角色。`;
-}
 
 /** 主动开口的场景提示；预览与实际发送共用，阈值与真实沉默时长分开。 */
 export function proactiveLead(state, contact, chat = null, now = new Date()) {
@@ -556,7 +551,11 @@ export async function buildReplyMessages(state, chat, contact, options = {}) {
   }
   const memoryText = memoryAllowed ? String(options.memoryText || '') : '';
 
-  if (options.lead) messages.push({ role: 'system', content: options.lead, source: '场景提示', group: 'rule' });
+  /* 场景提示不再单独塞一条：它是预设里的普通条目，主动开口时把内容换成主动提示词。 */
+  const hasLeadItem = items.some(item => item.id === REPLY_LEAD_ID);
+  if (options.lead && !hasLeadItem) {
+    messages.push({ role: 'system', content: String(options.lead), source: '场景提示', group: 'rule' });
+  }
 
   const seen = new Set();
   let used = 0;
@@ -604,7 +603,10 @@ export async function buildReplyMessages(state, chat, contact, options = {}) {
         historyMaxChars,
       });
     } else {
-      const text = fillPromptTokens(item.content, state, chat).trim();
+      /* 场景提示是普通条目；主动开口时用主动提示词顶替它的内容，位置和开关照旧。 */
+      const text = (item.id === REPLY_LEAD_ID && options.lead
+        ? String(options.lead)
+        : fillPromptTokens(item.content, state, chat)).trim();
       block = { text, status: text ? 'injected' : 'empty', reason: text ? '' : '条目内容是空的' };
     }
 

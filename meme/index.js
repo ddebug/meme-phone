@@ -12,7 +12,7 @@ import { favoritesApp } from './apps/favorites.js';
 import { photoApp } from './apps/photo.js';
 import { buildMemoryContext } from './memory.js';
 import { installWorld, isWorldChat } from './world.js';
-import { buildReplyMessages, transcript, replyLead, proactiveLead, diaryTranscriptForMessages, characterBlock, sceneBlock, userBlock } from './reply-context.js';
+import { buildReplyMessages, transcript, proactiveLead, diaryTranscriptForMessages, characterBlock, sceneBlock, userBlock } from './reply-context.js';
 import { behaviorPrompt, behaviorSettings, parseBehaviorReply } from './behavior.js';
 import { DIARY_OUTPUT_PROTOCOL, diaryFingerprint, diaryContextMessages, diaryParamsFingerprint } from './diary.js';
 import { diaryApp, threadDiaryApp } from './apps/diary.js';
@@ -214,7 +214,8 @@ function makeAi(getState) {
     const built = await buildReplyMessages(state, chat, contact, {
       presetOverride: options.presetOverride,
       memoryText: String(storyBlock?.text || ''),
-      lead: options.proactive ? proactiveLead(state, contact, chat) : replyLead(contact),
+      /* 普通回复的场景提示写在预设条目里；只有主动开口要临时顶替它。 */
+      lead: options.proactive ? proactiveLead(state, contact, chat) : '',
       extraPrompt: wantsTheater ? theaterPrompt(contact?.name, theaterKind) : '',
       behaviorPrompt: behaviorPrompt(state, chat),
       proactive: Boolean(options.proactive),

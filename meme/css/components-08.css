@@ -110,6 +110,8 @@
   position: absolute;
   inset: 0;
   z-index: 60;
+  border-radius: inherit;
+  overflow: hidden;
   background: rgba(58, 50, 88, .32);
   backdrop-filter: blur(3px);
   -webkit-backdrop-filter: blur(3px);

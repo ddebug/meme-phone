@@ -49,6 +49,10 @@
   height: 100%;
   border-radius: 46px;
   overflow: hidden;
+  /* iOS Safari 里带 backdrop-filter 的子层会绕过祖先的圆角裁剪，
+     页面白底就从手机弧边方着露出来。clip-path 对所有后代一视同仁，
+     包括合成层，这里按同一个 46px 弧把整块屏裁掉。 */
+  clip-path: inset(0 round 46px);
   background: var(--page);
   isolation: isolate;
 }
@@ -925,6 +929,9 @@
   z-index: 20;
   display: flex;
   flex-direction: column;
+  /* 页面自己也是铺满屏的一层：自带圆角，别指望只靠父级裁剪 */
+  border-radius: inherit;
+  overflow: hidden;
   background: linear-gradient(180deg, rgba(251, 249, 254, .955), rgba(246, 243, 251, .97));
   backdrop-filter: blur(26px) saturate(130%);
   -webkit-backdrop-filter: blur(26px) saturate(130%);

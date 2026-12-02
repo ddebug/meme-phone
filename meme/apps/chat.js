@@ -14,7 +14,7 @@ import {
 } from '../data.js';
 import { memoryEffectiveSummary, memoryPresetTitle } from '../memory.js';
 import { diaryDayStatuses, diaryFingerprint, diaryNeedsWrite, diaryParamsFingerprint, diaryRoleEntries } from '../diary.js';
-import { requestStats, estimateTokens, proactiveLead, serializeMessage } from '../reply-context.js';
+import { requestStats, estimateTokens, proactiveLead, serializeMessage, MAX_CONTEXT_TOKENS } from '../reply-context.js';
 import { createChatExport, parseChatTransferText, mergeChatHistory, mergeDiaryEntries, MAX_CHAT_TRANSFER_BYTES } from '../chat-transfer.js';
 import { avatarHtml, chatAvatarHtml, copyText, esc, shortText, timeText } from '../shell.js';
 import { isWorldChat, storyDateOf } from '../world.js';
@@ -268,7 +268,7 @@ function debugPanelHtml(ctx, chat, contact, cache) {
         <summary>未进入这一次</summary>
         ${skipped.map(item => `<div class="mp-debug-skip"><span>${esc(item.label || '条目')}</span><small>${esc(item.reason || item.status || '')}</small></div>`).join('')}
       </details>` : ''}
-      <div class="mp-debug-foot">token 数为预估值，实际以模型分词与接口计费为准。${mode === 'none' ? ' 空发送已关闭，这里只显示基础上下文。' : ''}</div>
+      <div class="mp-debug-foot">token 数为预估值，实际以模型分词与接口计费为准；单次请求上限 ${Math.round(MAX_CONTEXT_TOKENS / 10000)} 万 tk，超了直接拦截不发。${mode === 'none' ? ' 空发送已关闭，这里只显示基础上下文。' : ''}</div>
     </div>`;
 }
 

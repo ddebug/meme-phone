@@ -97,6 +97,18 @@ function requestGroup(message) {
   return { key: 'context', label: '设定' };
 }
 
+/** 单次请求的上下文硬上限：超过就不发，避免一次把几十万 tk 灌给模型。 */
+export const MAX_CONTEXT_TOKENS = 190000;
+
+const wan = (count) => Number((count / 10000).toFixed(1));
+
+/** 超过上限时返回给用户看的原因，没超返回空串。messages 与 prompt 都算进上下文。 */
+export function contextBudgetError(messages, prompt = '') {
+  const total = requestStats(messages).total + estimateTokens(prompt);
+  if (total <= MAX_CONTEXT_TOKENS) return '';
+  return `这次请求约 ${wan(total)} 万 tk，超过 ${wan(MAX_CONTEXT_TOKENS)} 万 tk 上限，已拦截。先整理日记、打开日记替换或删掉一些聊天再发。`;
+}
+
 /** 把组装好的 messages 变成调试栏要展示的分组统计。 */
 export function requestStats(messages) {
   const rows = (Array.isArray(messages) ? messages : []).map((message, index) => {

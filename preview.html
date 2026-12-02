@@ -14702,7 +14702,7 @@ __mods["meme/host.js"] = function(module, exports, __req){
 
 let hostScript = null;
 
-const { estimateTokens } = __req("meme/reply-context.js");
+const { estimateTokens, contextBudgetError } = __req("meme/reply-context.js");
 let hostScriptTried = false;
 
 async function loadHostScript() {
@@ -15286,6 +15286,9 @@ async function tavernRawCompletion(script, { messages, system, prompt }) {
 
 async function generate({ prompt, system = '', messages = null, demoReply = '', preset = null, demo = false, signal = null }) {
   if (signal?.aborted) throw abortError();
+  /* 小手机发出的每条请求都在这里过一遍上限，超了直接拦，不落到酒馆或自定义接口。 */
+  const blocked = contextBudgetError(messages, [system, prompt].filter(Boolean).join('\n'));
+  if (blocked) throw new Error(blocked);
   const script = await loadHostScript();
   const isCustom = Boolean(preset && preset.engine !== 'tavern' && String(preset.url || '').trim());
 
@@ -15563,6 +15566,8 @@ async function branchReply({
     }, timeoutMs);
   });
   try {
+    const blocked = contextBudgetError([], quietPrompt);
+    if (blocked) throw new Error(blocked);
     if (promptEvent && eventSource?.on) eventSource.on(promptEvent, onPrompt);
     replaceFloors(temp);
     const text = await Promise.race([
@@ -21152,7 +21157,7 @@ const {
 } = __req("meme/data.js");
 const { memoryEffectiveSummary, memoryPresetTitle } = __req("meme/memory.js");
 const { diaryDayStatuses, diaryFingerprint, diaryNeedsWrite, diaryParamsFingerprint, diaryRoleEntries } = __req("meme/diary.js");
-const { requestStats, estimateTokens, proactiveLead, serializeMessage } = __req("meme/reply-context.js");
+const { requestStats, estimateTokens, proactiveLead, serializeMessage, MAX_CONTEXT_TOKENS } = __req("meme/reply-context.js");
 const { createChatExport, parseChatTransferText, mergeChatHistory, mergeDiaryEntries, MAX_CHAT_TRANSFER_BYTES } = __req("meme/chat-transfer.js");
 const { avatarHtml, chatAvatarHtml, copyText, esc, shortText, timeText } = __req("meme/shell.js");
 const { isWorldChat, storyDateOf } = __req("meme/world.js");
@@ -21406,7 +21411,7 @@ function debugPanelHtml(ctx, chat, contact, cache) {
         <summary>未进入这一次</summary>
         ${skipped.map(item => `<div class="mp-debug-skip"><span>${esc(item.label || '条目')}</span><small>${esc(item.reason || item.status || '')}</small></div>`).join('')}
       </details>` : ''}
-      <div class="mp-debug-foot">token 数为预估值，实际以模型分词与接口计费为准。${mode === 'none' ? ' 空发送已关闭，这里只显示基础上下文。' : ''}</div>
+      <div class="mp-debug-foot">token 数为预估值，实际以模型分词与接口计费为准；单次请求上限 ${Math.round(MAX_CONTEXT_TOKENS / 10000)} 万 tk，超了直接拦截不发。${mode === 'none' ? ' 空发送已关闭，这里只显示基础上下文。' : ''}</div>
     </div>`;
 }
 
@@ -33836,6 +33841,18 @@ function requestGroup(message) {
   return { key: 'context', label: '设定' };
 }
 
+/** 单次请求的上下文硬上限：超过就不发，避免一次把几十万 tk 灌给模型。 */
+const MAX_CONTEXT_TOKENS = 190000;
+
+const wan = (count) => Number((count / 10000).toFixed(1));
+
+/** 超过上限时返回给用户看的原因，没超返回空串。messages 与 prompt 都算进上下文。 */
+function contextBudgetError(messages, prompt = '') {
+  const total = requestStats(messages).total + estimateTokens(prompt);
+  if (total <= MAX_CONTEXT_TOKENS) return '';
+  return `这次请求约 ${wan(total)} 万 tk，超过 ${wan(MAX_CONTEXT_TOKENS)} 万 tk 上限，已拦截。先整理日记、打开日记替换或删掉一些聊天再发。`;
+}
+
 /** 把组装好的 messages 变成调试栏要展示的分组统计。 */
 function requestStats(messages) {
   const rows = (Array.isArray(messages) ? messages : []).map((message, index) => {
@@ -34447,6 +34464,8 @@ async function buildReplyMessages(state, chat, contact, options = {}) {
 exports["proactiveLead"] = proactiveLead;
 exports["countChars"] = countChars;
 exports["estimateTokens"] = estimateTokens;
+exports["MAX_CONTEXT_TOKENS"] = MAX_CONTEXT_TOKENS;
+exports["contextBudgetError"] = contextBudgetError;
 exports["requestStats"] = requestStats;
 exports["serializeMessage"] = serializeMessage;
 exports["transcript"] = transcript;

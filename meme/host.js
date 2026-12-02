@@ -7,7 +7,7 @@
 
 let hostScript = null;
 
-import { estimateTokens } from './reply-context.js';
+import { estimateTokens, contextBudgetError } from './reply-context.js';
 let hostScriptTried = false;
 
 export async function loadHostScript() {
@@ -591,6 +591,9 @@ async function tavernRawCompletion(script, { messages, system, prompt }) {
 
 export async function generate({ prompt, system = '', messages = null, demoReply = '', preset = null, demo = false, signal = null }) {
   if (signal?.aborted) throw abortError();
+  /* 小手机发出的每条请求都在这里过一遍上限，超了直接拦，不落到酒馆或自定义接口。 */
+  const blocked = contextBudgetError(messages, [system, prompt].filter(Boolean).join('\n'));
+  if (blocked) throw new Error(blocked);
   const script = await loadHostScript();
   const isCustom = Boolean(preset && preset.engine !== 'tavern' && String(preset.url || '').trim());
 
@@ -868,6 +871,8 @@ export async function branchReply({
     }, timeoutMs);
   });
   try {
+    const blocked = contextBudgetError([], quietPrompt);
+    if (blocked) throw new Error(blocked);
     if (promptEvent && eventSource?.on) eventSource.on(promptEvent, onPrompt);
     replaceFloors(temp);
     const text = await Promise.race([

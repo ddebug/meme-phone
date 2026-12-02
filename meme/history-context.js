@@ -52,11 +52,8 @@ export function diaryParamsFingerprint(state, chat) {
   });
 }
 
-export function diaryEntryIsCurrent(state, chat, entry, dayMessages) {
-  return Boolean(entry && typeof entry.text === 'string' && entry.text.trim() &&
-    dayMessages?.length > 20 && entry.sourceFingerprint &&
-    entry.sourceFingerprint === historyFingerprint(dayMessages) &&
-    (!entry.paramsFingerprint || entry.paramsFingerprint === diaryParamsFingerprint(state, chat)));
+export function diaryEntryIsCurrent(state, chat, entry) {
+  return Boolean(entry && typeof entry.text === 'string' && entry.text.trim() && entry.useOriginal !== true);
 }
 
 const windowCount = (value, fallback) => {
@@ -73,15 +70,15 @@ export function selectHistoryContext(state, chat, settings = {}) {
   const recentMessages = validMessages.slice(historyEnd);
   const historyMessages = validMessages.slice(Math.max(0, historyEnd - historyCount), historyEnd);
   const entries = state?.diary?.contacts?.[chat?.contactId] || {};
-  const groups = groupHistoryByDate(validMessages);
   const latestDate = localDateKey(validMessages.at(-1)?.at);
   const replacedDates = new Set();
   const historyRenderList = [];
   for (const message of historyMessages) {
     const date = localDateKey(message.at);
     const entry = entries[date];
-    const replace = state?.diary?.enabled !== false && date !== latestDate && entry?.useOriginal !== true &&
-      diaryEntryIsCurrent(state, chat, entry, groups.get(date));
+    const entryTo = Number(entry?.toTime) || 0;
+    const replace = state?.diary?.enabled !== false && date !== latestDate &&
+      diaryEntryIsCurrent(state, chat, entry) && (!entryTo || Number(message.at) <= entryTo);
     if (!replace) historyRenderList.push(message);
     else if (!replacedDates.has(date)) {
       historyRenderList.push({ __diary: true, date, at: message.at, text: entry.text, key: date });

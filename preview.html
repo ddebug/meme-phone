@@ -13723,11 +13723,22 @@ function diaryParamsFingerprint(state, chat) {
   });
 }
 
-function diaryEntryIsCurrent(state, chat, entry, dayMessages) {
-  return diaryEntryMismatch(state, chat, entry, dayMessages) === '';
+/**
+ * 有正文就能替换原文：旧日记没指纹、提示词或角色卡后来改过，都不影响这一天已经写好的总结。
+ * 只有手动「本日上下文用原文」才退回原文。
+ */
+function diaryEntryIsCurrent(state, chat, entry) {
+  return Boolean(entry && typeof entry.text === 'string' && entry.text.trim() && entry.useOriginal !== true);
 }
 
-/** 已有正文为什么不算当前：空、条数不够、缺原文指纹、原文变了、提示词/资料变了。 */
+/** 日记写成之后这一天又冒出来的消息：跟日记一起发，避免漏掉新内容。 */
+function diaryEntryTail(entry, dayMessages) {
+  const to = Number(entry?.toTime);
+  if (!Number.isFinite(to) || to <= 0) return [];
+  return (Array.isArray(dayMessages) ? dayMessages : []).filter(message => Number(message?.at) > to);
+}
+
+/** 诊断用：这篇日记还能不能盖住当天全部原文。不参与替换决定，只解释差在哪。 */
 function diaryEntryMismatch(state, chat, entry, dayMessages) {
   if (!entry || typeof entry.text !== 'string' || !entry.text.trim()) return 'empty';
   if (!(dayMessages?.length > DIARY_SKIP_THRESHOLD)) return 'short';
@@ -13737,7 +13748,7 @@ function diaryEntryMismatch(state, chat, entry, dayMessages) {
   return '';
 }
 
-/** 日期状态：跳过 / 待整理 / 已整理。旧日记没有原文指纹，一律先显示待整理。 */
+/** 日期状态：跳过 / 待整理 / 已整理。有正文就是已整理。 */
 function diaryDayStatuses(state, chat) {
   const entries = diaryRoleEntries(state, chat?.contactId);
   return [...diaryDayGroups(chat)].map(([date, messages]) => {
@@ -13761,14 +13772,14 @@ function diaryNeedsWrite(item) {
   return item?.status !== 'skipped' && !diaryHasText(item);
 }
 
-/** 这一天在上下文里实际会发什么：原文 / 日记。 */
+/** 这一天在上下文里实际会发什么：原文 / 日记 / 日记加当天新增的几句。 */
 function diaryContextMode(state, chat, date, entry, dayMessages, latestDate = '') {
   if (state?.diary?.enabled === false) return '原文 · 日记替换已关闭';
-  if (entry?.useOriginal) return '原文 · 本日已切回';
-  if (date === latestDate) return '原文 · 最近一天';
   if (!entry?.text) return '原文 · 还没有日记';
-  if (!diaryEntryIsCurrent(state, chat, entry, dayMessages)) return '原文 · 日记保留';
-  return '日记 · 发送时替换原文';
+  if (entry.useOriginal) return '原文 · 本日已切回';
+  if (date === latestDate) return '原文 · 最近一天';
+  const tail = diaryEntryTail(entry, dayMessages).length;
+  return tail ? `日记 + 之后 ${tail} 条` : '日记';
 }
 
 /** 严格校验模型返回：日期必须与目标完全一致，否则整批不写。 */
@@ -13848,6 +13859,7 @@ exports["diaryDayGroups"] = diaryDayGroups;
 exports["diaryRoleEntries"] = diaryRoleEntries;
 exports["diaryParamsFingerprint"] = diaryParamsFingerprint;
 exports["diaryEntryIsCurrent"] = diaryEntryIsCurrent;
+exports["diaryEntryTail"] = diaryEntryTail;
 exports["diaryEntryMismatch"] = diaryEntryMismatch;
 exports["diaryDayStatuses"] = diaryDayStatuses;
 exports["diaryHasText"] = diaryHasText;
@@ -24728,8 +24740,8 @@ const { icon } = __req("meme/icons.js");
 const { chatById, chatFor, contactById, dayKey, DEFAULT_DIARY_PROMPT, DIARY_SKIP_THRESHOLD } = __req("meme/data.js");
 const { esc } = __req("meme/shell.js");
 const {
-  diaryContextMode, diaryDayGroups, diaryDayStatuses, diaryFingerprint, diaryNeedsWrite, diaryParamsFingerprint,
-  diaryRoleEntries, parseDiaryResponse, removeDiaryEntry, saveDiaryEntry, setDiaryUseOriginal,
+  diaryContextMessages, diaryContextMode, diaryDayGroups, diaryDayStatuses, diaryFingerprint, diaryNeedsWrite,
+  diaryParamsFingerprint, diaryRoleEntries, parseDiaryResponse, removeDiaryEntry, saveDiaryEntry, setDiaryUseOriginal,
 } = __req("meme/diary.js");
 const { diaryTranscriptForMessages, estimateTokens, serializeMessage } = __req("meme/reply-context.js");
 
@@ -25048,6 +25060,15 @@ function threadDayRows(ctx, contactId, chat, statuses, latestDate, busy) {
   st.selected = new Set([...st.selected].filter(date => available.has(date)));
   const pending = statuses.filter(diaryNeedsWrite);
   const overwritable = statuses.filter(item => String(item.entry?.text || '').trim());
+  const selectedDates = [...st.selected].filter(date => available.has(date)).sort();
+  const sentText = selectedDates.length
+    ? diaryTranscriptForMessages(
+      ctx.state,
+      chat,
+      diaryContextMessages(chat, selectedDates, ctx.state.diary?.pastOnly !== false),
+      { replaceSummarized: true, rawDates: selectedDates },
+    )
+    : '';
   const rows = statuses.slice().reverse().map(item => {
     const entry = item.entry;
     const text = String(entry?.text || '').trim();
@@ -25079,7 +25100,7 @@ function threadDayRows(ctx, contactId, chat, statuses, latestDate, busy) {
       <button class="mp-btn ghost" data-act="td-generate-all" data-contact="${esc(contactId)}" type="button"${busy || !overwritable.length ? ' disabled' : ''}>全部重写${overwritable.length ? `（${overwritable.length} 天）` : ''}</button>
     </div>
     <div class="mp-td-selection-bar">
-      <span>已选 <b>${st.selected.size}</b> 天</span>
+      <span>已选 <b>${st.selected.size}</b> 天${st.selected.size ? ` · 聊天约 ${formatTokens(sentText)} tk` : ''}</span>
       ${st.selected.size
         ? `<button class="mp-td-link" data-act="td-clear-selected" data-contact="${esc(contactId)}" type="button">清空勾选</button>`
         : '<span class="mp-td-selection-hint">点日期左边的方框可以多选</span>'}
@@ -25144,7 +25165,7 @@ async function runThreadGeneration(ctx, contactId, dates) {
   const snapshot = JSON.stringify(chat.messages || []);
   ctx.shell.threadDiaryBusy = contactId;
   ctx.rerender();
-  ctx.toast(`正在整理 ${uniqueDates.length} 天…（已整理的旧日期按日记发送）`);
+  ctx.toast(`正在整理 ${uniqueDates.length} 天…${state.diary?.enabled !== false ? '（已整理的旧日期按日记发送）' : '（日记替换已关闭，本次全发原文）'}`);
   try {
     const raw = await ctx.ai.diaryBatch(ctx, { chat, contact, dates: uniqueDates });
     const parsed = parseDiaryResponse(raw, uniqueDates);
@@ -33558,11 +33579,8 @@ function diaryParamsFingerprint(state, chat) {
   });
 }
 
-function diaryEntryIsCurrent(state, chat, entry, dayMessages) {
-  return Boolean(entry && typeof entry.text === 'string' && entry.text.trim() &&
-    dayMessages?.length > 20 && entry.sourceFingerprint &&
-    entry.sourceFingerprint === historyFingerprint(dayMessages) &&
-    (!entry.paramsFingerprint || entry.paramsFingerprint === diaryParamsFingerprint(state, chat)));
+function diaryEntryIsCurrent(state, chat, entry) {
+  return Boolean(entry && typeof entry.text === 'string' && entry.text.trim() && entry.useOriginal !== true);
 }
 
 const windowCount = (value, fallback) => {
@@ -33579,15 +33597,15 @@ function selectHistoryContext(state, chat, settings = {}) {
   const recentMessages = validMessages.slice(historyEnd);
   const historyMessages = validMessages.slice(Math.max(0, historyEnd - historyCount), historyEnd);
   const entries = state?.diary?.contacts?.[chat?.contactId] || {};
-  const groups = groupHistoryByDate(validMessages);
   const latestDate = localDateKey(validMessages.at(-1)?.at);
   const replacedDates = new Set();
   const historyRenderList = [];
   for (const message of historyMessages) {
     const date = localDateKey(message.at);
     const entry = entries[date];
-    const replace = state?.diary?.enabled !== false && date !== latestDate && entry?.useOriginal !== true &&
-      diaryEntryIsCurrent(state, chat, entry, groups.get(date));
+    const entryTo = Number(entry?.toTime) || 0;
+    const replace = state?.diary?.enabled !== false && date !== latestDate &&
+      diaryEntryIsCurrent(state, chat, entry) && (!entryTo || Number(message.at) <= entryTo);
     if (!replace) historyRenderList.push(message);
     else if (!replacedDates.has(date)) {
       historyRenderList.push({ __diary: true, date, at: message.at, text: entry.text, key: date });
@@ -33939,8 +33957,9 @@ function nativeHistoryTranscript(state, chat, limit, options = {}) {
   for (const message of selected) {
     const date = dayKey(new Date(Number(message.at)));
     const entry = entries[date];
+    const entryTo = Number(entry?.toTime) || 0;
     const replace = options.diary !== false && state?.diary?.enabled !== false && date !== latestDate &&
-      entry?.useOriginal !== true && diaryEntryIsCurrent(state, chat, entry, groups.get(date));
+      diaryEntryIsCurrent(state, chat, entry) && (!entryTo || Number(message.at) <= entryTo);
     if (replace) {
       if (!replaced.has(date)) {
         render.push({ __diary: true, date, at: message.at, text: entry.text, key: date });
@@ -33977,8 +33996,9 @@ function historyTranscript(state, chat, limit = 0, options = {}) {
   for (const message of selected) {
     const date = dayKey(new Date(Number(message.at)));
     const entry = entries[date];
+    const entryTo = Number(entry?.toTime) || 0;
     const replace = options.diary !== false && state?.diary?.enabled !== false && date !== latestDate &&
-      entry?.useOriginal !== true && diaryEntryIsCurrent(state, chat, entry, groups.get(date));
+      diaryEntryIsCurrent(state, chat, entry) && (!entryTo || Number(message.at) <= entryTo);
     if (replace) {
       if (!replaced.has(date)) {
         lines.push(`[日记 ${date}]\n${entry.text}`);
@@ -34030,7 +34050,8 @@ function diaryTranscriptForMessages(state, chat, messages, options = {}) {
     const dateKey = Number.isFinite(date.getTime()) ? dayKey(date) : '';
     if (groups && dateKey && !rawDates.has(dateKey)) {
       const entry = entries[dateKey];
-      if (entry && entry.useOriginal !== true && diaryEntryIsCurrent(state, chat, entry, groups.get(dateKey))) {
+      const entryTo = Number(entry?.toTime) || 0;
+      if (diaryEntryIsCurrent(state, chat, entry) && (!entryTo || Number(message.at) <= entryTo)) {
         if (!replaced.has(dateKey)) {
           lines.push(`[日记 ${dateKey}]\n${String(entry.text || '').trim()}`);
           replaced.add(dateKey);
@@ -34891,14 +34912,13 @@ function makeAi(getState) {
       const pastOnly = state.diary?.pastOnly !== false;
       const cutoff = dates.slice().sort().at(-1) || '';
       const contextMessages = diaryContextMessages(chat, dates, pastOnly);
+      const replacing = state.diary?.enabled !== false;
       /* 本次要写的日期必须给原文；已经整理过的旧日期只给日记块，避免整段历史原文把请求撑爆。 */
       const transcriptText = diaryTranscriptForMessages(state, chat, contextMessages, {
-        replaceSummarized: true,
+        replaceSummarized: replacing,
         rawDates: dates,
       }) || '（没有聊天记录）';
-      const contextLabel = pastOnly
-        ? `【截至 ${cutoff} 的未排除手机聊天记录（已整理的旧日期用日记代替原文）】`
-        : '【该联系人全部未排除的原始手机聊天记录（已整理的旧日期用日记代替原文）】';
+      const contextLabel = `${pastOnly ? `【截至 ${cutoff} 的未排除手机聊天记录` : '【该联系人全部未排除的原始手机聊天记录'}${replacing ? '（已整理的旧日期用日记代替原文）】' : '（日记替换已关闭，全部原文）】'}`;
       const targets = dates.map(date => `${date}（${(chat.messages || []).filter(message => !message.excluded && dayKey(new Date(Number(message.at))) === date).length}条）`).join('、');
       const messages = [
         { role: 'system', content: `${state.diary?.prompt || '按角色视角写这一天的日记。'}\n\n${DIARY_OUTPUT_PROTOCOL}` },

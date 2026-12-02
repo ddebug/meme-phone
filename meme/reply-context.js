@@ -218,8 +218,9 @@ function nativeHistoryTranscript(state, chat, limit, options = {}) {
   for (const message of selected) {
     const date = dayKey(new Date(Number(message.at)));
     const entry = entries[date];
+    const entryTo = Number(entry?.toTime) || 0;
     const replace = options.diary !== false && state?.diary?.enabled !== false && date !== latestDate &&
-      entry?.useOriginal !== true && diaryEntryIsCurrent(state, chat, entry, groups.get(date));
+      diaryEntryIsCurrent(state, chat, entry) && (!entryTo || Number(message.at) <= entryTo);
     if (replace) {
       if (!replaced.has(date)) {
         render.push({ __diary: true, date, at: message.at, text: entry.text, key: date });
@@ -256,8 +257,9 @@ export function historyTranscript(state, chat, limit = 0, options = {}) {
   for (const message of selected) {
     const date = dayKey(new Date(Number(message.at)));
     const entry = entries[date];
+    const entryTo = Number(entry?.toTime) || 0;
     const replace = options.diary !== false && state?.diary?.enabled !== false && date !== latestDate &&
-      entry?.useOriginal !== true && diaryEntryIsCurrent(state, chat, entry, groups.get(date));
+      diaryEntryIsCurrent(state, chat, entry) && (!entryTo || Number(message.at) <= entryTo);
     if (replace) {
       if (!replaced.has(date)) {
         lines.push(`[日记 ${date}]\n${entry.text}`);
@@ -309,7 +311,8 @@ export function diaryTranscriptForMessages(state, chat, messages, options = {}) 
     const dateKey = Number.isFinite(date.getTime()) ? dayKey(date) : '';
     if (groups && dateKey && !rawDates.has(dateKey)) {
       const entry = entries[dateKey];
-      if (entry && entry.useOriginal !== true && diaryEntryIsCurrent(state, chat, entry, groups.get(dateKey))) {
+      const entryTo = Number(entry?.toTime) || 0;
+      if (diaryEntryIsCurrent(state, chat, entry) && (!entryTo || Number(message.at) <= entryTo)) {
         if (!replaced.has(dateKey)) {
           lines.push(`[日记 ${dateKey}]\n${String(entry.text || '').trim()}`);
           replaced.add(dateKey);

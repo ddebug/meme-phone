@@ -88,11 +88,22 @@ export function diaryParamsFingerprint(state, chat) {
   });
 }
 
-export function diaryEntryIsCurrent(state, chat, entry, dayMessages) {
-  return diaryEntryMismatch(state, chat, entry, dayMessages) === '';
+/**
+ * 有正文就能替换原文：旧日记没指纹、提示词或角色卡后来改过，都不影响这一天已经写好的总结。
+ * 只有手动「本日上下文用原文」才退回原文。
+ */
+export function diaryEntryIsCurrent(state, chat, entry) {
+  return Boolean(entry && typeof entry.text === 'string' && entry.text.trim() && entry.useOriginal !== true);
 }
 
-/** 已有正文为什么不算当前：空、条数不够、缺原文指纹、原文变了、提示词/资料变了。 */
+/** 日记写成之后这一天又冒出来的消息：跟日记一起发，避免漏掉新内容。 */
+export function diaryEntryTail(entry, dayMessages) {
+  const to = Number(entry?.toTime);
+  if (!Number.isFinite(to) || to <= 0) return [];
+  return (Array.isArray(dayMessages) ? dayMessages : []).filter(message => Number(message?.at) > to);
+}
+
+/** 诊断用：这篇日记还能不能盖住当天全部原文。不参与替换决定，只解释差在哪。 */
 export function diaryEntryMismatch(state, chat, entry, dayMessages) {
   if (!entry || typeof entry.text !== 'string' || !entry.text.trim()) return 'empty';
   if (!(dayMessages?.length > DIARY_SKIP_THRESHOLD)) return 'short';
@@ -102,7 +113,7 @@ export function diaryEntryMismatch(state, chat, entry, dayMessages) {
   return '';
 }
 
-/** 日期状态：跳过 / 待整理 / 已整理。旧日记没有原文指纹，一律先显示待整理。 */
+/** 日期状态：跳过 / 待整理 / 已整理。有正文就是已整理。 */
 export function diaryDayStatuses(state, chat) {
   const entries = diaryRoleEntries(state, chat?.contactId);
   return [...diaryDayGroups(chat)].map(([date, messages]) => {
@@ -126,14 +137,14 @@ export function diaryNeedsWrite(item) {
   return item?.status !== 'skipped' && !diaryHasText(item);
 }
 
-/** 这一天在上下文里实际会发什么：原文 / 日记。 */
+/** 这一天在上下文里实际会发什么：原文 / 日记 / 日记加当天新增的几句。 */
 export function diaryContextMode(state, chat, date, entry, dayMessages, latestDate = '') {
   if (state?.diary?.enabled === false) return '原文 · 日记替换已关闭';
-  if (entry?.useOriginal) return '原文 · 本日已切回';
-  if (date === latestDate) return '原文 · 最近一天';
   if (!entry?.text) return '原文 · 还没有日记';
-  if (!diaryEntryIsCurrent(state, chat, entry, dayMessages)) return '原文 · 日记保留';
-  return '日记 · 发送时替换原文';
+  if (entry.useOriginal) return '原文 · 本日已切回';
+  if (date === latestDate) return '原文 · 最近一天';
+  const tail = diaryEntryTail(entry, dayMessages).length;
+  return tail ? `日记 + 之后 ${tail} 条` : '日记';
 }
 
 /** 严格校验模型返回：日期必须与目标完全一致，否则整批不写。 */

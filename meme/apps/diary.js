@@ -8,8 +8,8 @@ import { icon } from '../icons.js';
 import { chatById, chatFor, contactById, dayKey, DEFAULT_DIARY_PROMPT, DIARY_SKIP_THRESHOLD } from '../data.js';
 import { esc } from '../shell.js';
 import {
-  diaryContextMode, diaryDayGroups, diaryDayStatuses, diaryFingerprint, diaryNeedsWrite, diaryParamsFingerprint,
-  diaryRoleEntries, parseDiaryResponse, removeDiaryEntry, saveDiaryEntry, setDiaryUseOriginal,
+  diaryContextMessages, diaryContextMode, diaryDayGroups, diaryDayStatuses, diaryFingerprint, diaryNeedsWrite,
+  diaryParamsFingerprint, diaryRoleEntries, parseDiaryResponse, removeDiaryEntry, saveDiaryEntry, setDiaryUseOriginal,
 } from '../diary.js';
 import { diaryTranscriptForMessages, estimateTokens, serializeMessage } from '../reply-context.js';
 
@@ -328,6 +328,15 @@ function threadDayRows(ctx, contactId, chat, statuses, latestDate, busy) {
   st.selected = new Set([...st.selected].filter(date => available.has(date)));
   const pending = statuses.filter(diaryNeedsWrite);
   const overwritable = statuses.filter(item => String(item.entry?.text || '').trim());
+  const selectedDates = [...st.selected].filter(date => available.has(date)).sort();
+  const sentText = selectedDates.length
+    ? diaryTranscriptForMessages(
+      ctx.state,
+      chat,
+      diaryContextMessages(chat, selectedDates, ctx.state.diary?.pastOnly !== false),
+      { replaceSummarized: true, rawDates: selectedDates },
+    )
+    : '';
   const rows = statuses.slice().reverse().map(item => {
     const entry = item.entry;
     const text = String(entry?.text || '').trim();
@@ -359,7 +368,7 @@ function threadDayRows(ctx, contactId, chat, statuses, latestDate, busy) {
       <button class="mp-btn ghost" data-act="td-generate-all" data-contact="${esc(contactId)}" type="button"${busy || !overwritable.length ? ' disabled' : ''}>全部重写${overwritable.length ? `（${overwritable.length} 天）` : ''}</button>
     </div>
     <div class="mp-td-selection-bar">
-      <span>已选 <b>${st.selected.size}</b> 天</span>
+      <span>已选 <b>${st.selected.size}</b> 天${st.selected.size ? ` · 聊天约 ${formatTokens(sentText)} tk` : ''}</span>
       ${st.selected.size
         ? `<button class="mp-td-link" data-act="td-clear-selected" data-contact="${esc(contactId)}" type="button">清空勾选</button>`
         : '<span class="mp-td-selection-hint">点日期左边的方框可以多选</span>'}
@@ -424,7 +433,7 @@ async function runThreadGeneration(ctx, contactId, dates) {
   const snapshot = JSON.stringify(chat.messages || []);
   ctx.shell.threadDiaryBusy = contactId;
   ctx.rerender();
-  ctx.toast(`正在整理 ${uniqueDates.length} 天…（已整理的旧日期按日记发送）`);
+  ctx.toast(`正在整理 ${uniqueDates.length} 天…${state.diary?.enabled !== false ? '（已整理的旧日期按日记发送）' : '（日记替换已关闭，本次全发原文）'}`);
   try {
     const raw = await ctx.ai.diaryBatch(ctx, { chat, contact, dates: uniqueDates });
     const parsed = parseDiaryResponse(raw, uniqueDates);

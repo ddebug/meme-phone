@@ -137,19 +137,21 @@ test('diaryContextMode 各分支口径', () => {
   assert.equal(diaryContextMode(base, {}, '2026-11-10', { text: 'x', useOriginal: true }, [], ''), '原文 · 本日已切回');
   assert.equal(diaryContextMode(base, {}, '2026-11-10', { text: 'x' }, [], '2026-11-10'), '原文 · 最近一天');
   assert.equal(diaryContextMode(base, {}, '2026-11-10', {}, [], ''), '原文 · 还没有日记');
-  assert.equal(diaryContextMode(base, {}, '2026-11-10', { text: 'x' }, [], ''), '原文 · 日记保留');
+  assert.equal(diaryContextMode(base, {}, '2026-11-10', { text: 'x' }, [], ''), '日记');
+  assert.equal(diaryContextMode(base, {}, '2026-11-10', { text: 'x', toTime: atOf('2026-11-10') }, [
+    msg('2026-11-10', { id: 'a' }),
+    { ...msg('2026-11-10', { id: 'b' }), at: atOf('2026-11-10') + 60000 },
+  ], ''), '日记 + 之后 1 条');
 });
 
-test('diaryEntryIsCurrent：消息超阈值且原文/参数指纹一致才视为现行', () => {
+test('diaryEntryIsCurrent：有正文就能替换原文，缺指纹、参数变了都算', () => {
   const dayMessages = Array.from({ length: DIARY_SKIP_THRESHOLD + 1 }, (_, i) => msg('2026-11-10', { text: `m${i}` }));
   const state = { contacts: {}, settings: { user: {} }, users: [], diary: { prompt: '' } };
   const chat = { contactId: 'c1' };
-  const fingerprint = diaryFingerprint(dayMessages);
-  const current = { text: '日记', sourceFingerprint: fingerprint };
-  assert.equal(diaryEntryIsCurrent(state, chat, current, dayMessages), true);
-  assert.equal(diaryEntryIsCurrent(state, chat, { text: '日记', sourceFingerprint: 'x' }, dayMessages), false);
-  const short = dayMessages.slice(0, DIARY_SKIP_THRESHOLD);
-  assert.equal(diaryEntryIsCurrent(state, chat, current, short), false);
+  assert.equal(diaryEntryIsCurrent(state, chat, { text: '日记' }, dayMessages), true);
+  assert.equal(diaryEntryIsCurrent(state, chat, { text: '日记', sourceFingerprint: '旧指纹' }, dayMessages), true);
+  assert.equal(diaryEntryIsCurrent(state, chat, { text: '   ' }, dayMessages), false);
+  assert.equal(diaryEntryIsCurrent(state, chat, { text: '日记', useOriginal: true }, dayMessages), false);
 });
 
 test('historyTranscript：旧日期用现行日记替换原文，最近一天仍发原文', () => {
@@ -192,7 +194,7 @@ test('diaryNeedsWrite 只算没有正文的日期，已整理和跳过都不进�
   assert.equal(diaryNeedsWrite(diaryDayStatuses(state, chat)[0]), false);
 });
 
-test('diaryEntryMismatch 说明上下文为什么没替换，但已有正文仍显示已整理', () => {
+test('diaryEntryMismatch 只做覆盖率诊断，不影响“有正文就替换”', () => {
   const messages = Array.from({ length: DIARY_SKIP_THRESHOLD + 1 }, (_, i) => msg('2026-11-11', { id: `x${i}`, text: `第${i}句` }));
   const state = { contacts: { c1: { name: '沈砚' } }, settings: { user: { name: '我' } }, users: [], characters: [], diary: { prompt: 'p', contacts: { c1: {} } } };
   const chat = { contactId: 'c1', messages };
@@ -314,6 +316,26 @@ test('日记生成：已整理的旧日期发日记块，本次目标日期仍�
   const raw = diaryTranscriptForMessages(state, chat, chat.messages, { replaceSummarized: false });
   assert.ok(raw.includes('九号原话0'));
   assert.ok(!raw.includes('[日记 2026-11-09]'));
+});
+
+test('没有原文指纹的旧日记也替换；日记写成之后的新消息照发', () => {
+  const covered = Array.from({ length: DIARY_SKIP_THRESHOLD + 1 }, (_, i) =>
+    msg('2026-11-09', { id: `c${i}`, text: `覆盖前${i}` }));
+  const tail = { ...msg('2026-11-09', { id: 'tail', text: '日记写成之后又聊的一句' }), at: atOf('2026-11-09') + 60000 };
+  const next = msg('2026-11-10', { id: 'next', text: '第二天的话' });
+  const state = {
+    contacts: { c1: { name: '沈砚' } },
+    settings: { user: { name: '我' } },
+    users: [],
+    characters: [],
+    diary: { enabled: true, prompt: '', contacts: { c1: { '2026-11-09': { text: '九号旧日记', toTime: atOf('2026-11-09') } } } },
+  };
+  const chat = { contactId: 'c1', messages: [...covered, tail, next] };
+  const text = historyTranscript(state, chat, 0);
+  assert.ok(text.includes('九号旧日记'), '缺指纹的旧日记也应替换');
+  assert.ok(!text.includes('覆盖前0'), '日记覆盖的原文不该再发');
+  assert.ok(text.includes('日记写成之后又聊的一句'), '日记之后的新消息要照发');
+  assert.ok(text.includes('第二天的话'));
 });
 
 

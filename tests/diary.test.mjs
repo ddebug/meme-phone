@@ -18,7 +18,7 @@ import {
   diaryEntryIsCurrent,
 } from '../meme/diary.js';
 import { DIARY_SKIP_THRESHOLD, normalize, demoState } from '../meme/data.js';
-import { historyTranscript, estimateTokens, requestStats, buildReplyMessages } from '../meme/reply-context.js';
+import { historyTranscript, estimateTokens, requestStats, buildReplyMessages, diaryTranscriptForMessages } from '../meme/reply-context.js';
 
 const atOf = (date) => new Date(`${date}T12:00:00`).getTime();
 const msg = (date, extra = {}) => ({ at: atOf(date), from: 'them', text: '聊了一句', ...extra });
@@ -279,6 +279,41 @@ test('buildReplyMessages：最后一条被 omit 后，前一天仍按日记替�
   assert.ok(history, '应组装出小手机历史');
   assert.ok(history.content.includes('被 omit 时也要替换的日记'));
   assert.ok(!history.content.includes('旧日原话0'));
+});
+
+test('日记生成：已整理的旧日期发日记块，本次目标日期仍发原文', () => {
+  const oldMessages = Array.from({ length: DIARY_SKIP_THRESHOLD + 1 }, (_, i) =>
+    msg('2026-11-09', { id: `bg${i}`, text: `九号原话${i}` }));
+  const targetMessages = Array.from({ length: DIARY_SKIP_THRESHOLD + 1 }, (_, i) =>
+    msg('2026-11-10', { id: `tg${i}`, text: `十号原话${i}` }));
+  const state = {
+    contacts: { c1: { name: '沈砚' } },
+    settings: { user: { name: '我' } },
+    users: [],
+    characters: [],
+    diary: {
+      enabled: true,
+      prompt: '',
+      contacts: { c1: { '2026-11-09': { text: '九号整理好的日记', sourceFingerprint: diaryFingerprint(oldMessages) } } },
+    },
+  };
+  const chat = { contactId: 'c1', messages: [...oldMessages, ...targetMessages] };
+  const text = diaryTranscriptForMessages(state, chat, chat.messages, { replaceSummarized: true, rawDates: ['2026-11-10'] });
+  assert.ok(text.includes('[日记 2026-11-09]'));
+  assert.ok(text.includes('九号整理好的日记'));
+  assert.ok(!text.includes('九号原话0'), '已整理日期不应再发原文');
+  assert.ok(text.includes('十号原话0'), '本次目标日期必须发原文');
+  assert.ok(!text.includes('十号整理好的日记'));
+
+  /* 重写已有日记的日期时，也要原文，不能只发旧日记 */
+  const rewrite = diaryTranscriptForMessages(state, chat, chat.messages, { replaceSummarized: true, rawDates: ['2026-11-09', '2026-11-10'] });
+  assert.ok(rewrite.includes('九号原话0'));
+  assert.ok(!rewrite.includes('[日记 2026-11-09]'));
+
+  /* 没开替换时保持全量原文 */
+  const raw = diaryTranscriptForMessages(state, chat, chat.messages, { replaceSummarized: false });
+  assert.ok(raw.includes('九号原话0'));
+  assert.ok(!raw.includes('[日记 2026-11-09]'));
 });
 
 

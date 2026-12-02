@@ -25144,7 +25144,7 @@ async function runThreadGeneration(ctx, contactId, dates) {
   const snapshot = JSON.stringify(chat.messages || []);
   ctx.shell.threadDiaryBusy = contactId;
   ctx.rerender();
-  ctx.toast(`正在整理 ${uniqueDates.length} 天…`);
+  ctx.toast(`正在整理 ${uniqueDates.length} 天…（已整理的旧日期按日记发送）`);
   try {
     const raw = await ctx.ai.diaryBatch(ctx, { chat, contact, dates: uniqueDates });
     const parsed = parseDiaryResponse(raw, uniqueDates);
@@ -34011,20 +34011,40 @@ function diaryTranscript(state, chat) {
   return diaryTranscriptForMessages(state, chat, (chat?.messages || []));
 }
 
-function diaryTranscriptForMessages(state, chat, messages) {
+/**
+ * @param {{rawDates?: string[], replaceSummarized?: boolean}} options
+ * rawDates 里的日期必须发原文（本次要写的日）；其余日期如果已有现行日记，就只发日记块。
+ */
+function diaryTranscriptForMessages(state, chat, messages, options = {}) {
   if (!chat) return '';
   const contact = state.contacts?.[chat.contactId];
-  return (Array.isArray(messages) ? messages : [])
-    .filter(message => message && !message.excluded)
-    .map(message => {
-      const date = new Date(Number(message.at));
-      const stamp = Number.isFinite(date.getTime())
-        ? `${dayKey(date)} ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
-        : '时间未知';
-      return `[${stamp}] ${messageWho(state, contact, message)}：${serializeMessage(message)}`;
-    })
-    .filter(line => line.trim())
-    .join('\n');
+  const rawDates = new Set((Array.isArray(options.rawDates) ? options.rawDates : []).map(String));
+  const replaceSummarized = options.replaceSummarized === true && state?.diary?.enabled !== false;
+  const entries = state?.diary?.contacts?.[chat.contactId] || {};
+  const groups = replaceSummarized ? diaryDayGroups(chat) : null;
+  const replaced = new Set();
+  const lines = [];
+  for (const message of (Array.isArray(messages) ? messages : [])) {
+    if (!message || message.excluded) continue;
+    const date = new Date(Number(message.at));
+    const dateKey = Number.isFinite(date.getTime()) ? dayKey(date) : '';
+    if (groups && dateKey && !rawDates.has(dateKey)) {
+      const entry = entries[dateKey];
+      if (entry && entry.useOriginal !== true && diaryEntryIsCurrent(state, chat, entry, groups.get(dateKey))) {
+        if (!replaced.has(dateKey)) {
+          lines.push(`[日记 ${dateKey}]\n${String(entry.text || '').trim()}`);
+          replaced.add(dateKey);
+        }
+        continue;
+      }
+    }
+    const stamp = Number.isFinite(date.getTime())
+      ? `${dayKey(date)} ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+      : '时间未知';
+    const line = `[${stamp}] ${messageWho(state, contact, message)}：${serializeMessage(message)}`;
+    if (line.trim()) lines.push(line);
+  }
+  return lines.join('\n');
 }
 
 function characterBlock(state, contact) {
@@ -34871,10 +34891,14 @@ function makeAi(getState) {
       const pastOnly = state.diary?.pastOnly !== false;
       const cutoff = dates.slice().sort().at(-1) || '';
       const contextMessages = diaryContextMessages(chat, dates, pastOnly);
-      const transcriptText = diaryTranscriptForMessages(state, chat, contextMessages) || '（没有聊天记录）';
+      /* 本次要写的日期必须给原文；已经整理过的旧日期只给日记块，避免整段历史原文把请求撑爆。 */
+      const transcriptText = diaryTranscriptForMessages(state, chat, contextMessages, {
+        replaceSummarized: true,
+        rawDates: dates,
+      }) || '（没有聊天记录）';
       const contextLabel = pastOnly
-        ? `【截至 ${cutoff} 的未排除手机聊天记录】`
-        : '【该联系人全部未排除的原始手机聊天记录】';
+        ? `【截至 ${cutoff} 的未排除手机聊天记录（已整理的旧日期用日记代替原文）】`
+        : '【该联系人全部未排除的原始手机聊天记录（已整理的旧日期用日记代替原文）】';
       const targets = dates.map(date => `${date}（${(chat.messages || []).filter(message => !message.excluded && dayKey(new Date(Number(message.at))) === date).length}条）`).join('、');
       const messages = [
         { role: 'system', content: `${state.diary?.prompt || '按角色视角写这一天的日记。'}\n\n${DIARY_OUTPUT_PROTOCOL}` },

@@ -424,7 +424,7 @@ async function runThreadGeneration(ctx, contactId, dates) {
   const snapshot = JSON.stringify(chat.messages || []);
   ctx.shell.threadDiaryBusy = contactId;
   ctx.rerender();
-  ctx.toast(`正在整理 ${uniqueDates.length} 天…`);
+  ctx.toast(`正在整理 ${uniqueDates.length} 天…（已整理的旧日期按日记发送）`);
   try {
     const raw = await ctx.ai.diaryBatch(ctx, { chat, contact, dates: uniqueDates });
     const parsed = parseDiaryResponse(raw, uniqueDates);

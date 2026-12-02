@@ -448,10 +448,14 @@ function makeAi(getState) {
       const pastOnly = state.diary?.pastOnly !== false;
       const cutoff = dates.slice().sort().at(-1) || '';
       const contextMessages = diaryContextMessages(chat, dates, pastOnly);
-      const transcriptText = diaryTranscriptForMessages(state, chat, contextMessages) || '（没有聊天记录）';
+      /* 本次要写的日期必须给原文；已经整理过的旧日期只给日记块，避免整段历史原文把请求撑爆。 */
+      const transcriptText = diaryTranscriptForMessages(state, chat, contextMessages, {
+        replaceSummarized: true,
+        rawDates: dates,
+      }) || '（没有聊天记录）';
       const contextLabel = pastOnly
-        ? `【截至 ${cutoff} 的未排除手机聊天记录】`
-        : '【该联系人全部未排除的原始手机聊天记录】';
+        ? `【截至 ${cutoff} 的未排除手机聊天记录（已整理的旧日期用日记代替原文）】`
+        : '【该联系人全部未排除的原始手机聊天记录（已整理的旧日期用日记代替原文）】';
       const targets = dates.map(date => `${date}（${(chat.messages || []).filter(message => !message.excluded && dayKey(new Date(Number(message.at))) === date).length}条）`).join('、');
       const messages = [
         { role: 'system', content: `${state.diary?.prompt || '按角色视角写这一天的日记。'}\n\n${DIARY_OUTPUT_PROTOCOL}` },

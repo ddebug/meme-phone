@@ -290,20 +290,40 @@ export function diaryTranscript(state, chat) {
   return diaryTranscriptForMessages(state, chat, (chat?.messages || []));
 }
 
-export function diaryTranscriptForMessages(state, chat, messages) {
+/**
+ * @param {{rawDates?: string[], replaceSummarized?: boolean}} options
+ * rawDates 里的日期必须发原文（本次要写的日）；其余日期如果已有现行日记，就只发日记块。
+ */
+export function diaryTranscriptForMessages(state, chat, messages, options = {}) {
   if (!chat) return '';
   const contact = state.contacts?.[chat.contactId];
-  return (Array.isArray(messages) ? messages : [])
-    .filter(message => message && !message.excluded)
-    .map(message => {
-      const date = new Date(Number(message.at));
-      const stamp = Number.isFinite(date.getTime())
-        ? `${dayKey(date)} ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
-        : '时间未知';
-      return `[${stamp}] ${messageWho(state, contact, message)}：${serializeMessage(message)}`;
-    })
-    .filter(line => line.trim())
-    .join('\n');
+  const rawDates = new Set((Array.isArray(options.rawDates) ? options.rawDates : []).map(String));
+  const replaceSummarized = options.replaceSummarized === true && state?.diary?.enabled !== false;
+  const entries = state?.diary?.contacts?.[chat.contactId] || {};
+  const groups = replaceSummarized ? diaryDayGroups(chat) : null;
+  const replaced = new Set();
+  const lines = [];
+  for (const message of (Array.isArray(messages) ? messages : [])) {
+    if (!message || message.excluded) continue;
+    const date = new Date(Number(message.at));
+    const dateKey = Number.isFinite(date.getTime()) ? dayKey(date) : '';
+    if (groups && dateKey && !rawDates.has(dateKey)) {
+      const entry = entries[dateKey];
+      if (entry && entry.useOriginal !== true && diaryEntryIsCurrent(state, chat, entry, groups.get(dateKey))) {
+        if (!replaced.has(dateKey)) {
+          lines.push(`[日记 ${dateKey}]\n${String(entry.text || '').trim()}`);
+          replaced.add(dateKey);
+        }
+        continue;
+      }
+    }
+    const stamp = Number.isFinite(date.getTime())
+      ? `${dayKey(date)} ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+      : '时间未知';
+    const line = `[${stamp}] ${messageWho(state, contact, message)}：${serializeMessage(message)}`;
+    if (line.trim()) lines.push(line);
+  }
+  return lines.join('\n');
 }
 
 export function characterBlock(state, contact) {

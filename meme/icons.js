@@ -52,6 +52,7 @@ const P = {
   grip: '<circle cx="9" cy="7" r=".9"/><circle cx="15" cy="7" r=".9"/><circle cx="9" cy="12" r=".9"/><circle cx="15" cy="12" r=".9"/><circle cx="9" cy="17" r=".9"/><circle cx="15" cy="17" r=".9"/>',
   eye: '<path d="M3.4 12c2-3.4 5-5.2 8.6-5.2S18.6 8.6 20.6 12c-2 3.4-5 5.2-8.6 5.2S5.4 15.4 3.4 12z"/><circle cx="12" cy="12" r="2.4"/>',
   'eye-off': '<path d="M4.2 9.4C3.6 10.2 3.4 10.9 3.4 12c2 3.4 5 5.2 8.6 5.2 1.5 0 2.9-.3 4.1-.8"/><path d="M9.8 6.9c.7-.1 1.4-.1 2.2-.1 3.6 0 6.6 1.8 8.6 5.2-.5.9-1.2 1.7-1.9 2.4"/><path d="M4.4 4.4 19.6 19.6"/>',
+  game: '<path d="M7 8.5h10a3 3 0 0 1 3 3v1.1a3 3 0 0 1-5.1 2.1L13 13.6h-2l-1.9 1.1a3 3 0 0 1-5.1-2.1v-1.1a3 3 0 0 1 3-3z"/><path d="M9.3 10.6v2.4M8.1 11.8h2.4"/><circle cx="15" cy="11" r=".7"/><circle cx="16.6" cy="12.6" r=".7"/>',
 };
 
 export function icon(name, className = '') {
@@ -84,6 +85,7 @@ export const TINT = {
   dress: ['#c3d6f2', '#8fb3e8'],
   music: ['#e4c9f4', '#bd9bea'],
   reply: ['#d8d0fa', '#b7a7f1'],
+  games: ['#fbd9c2', '#f4a98a'],
 };
 
 /** 可换的图标图形：不把内部路径暴露给页面，只给名字列表。 */
@@ -100,7 +102,7 @@ export const ICON_LABELS = {
   pin: '定位', bell: '铃铛', code: '代码', book: '书本',
   music: '音符', play: '播放', pause: '暂停', next: '下一首',
   download: '下载', upload: '上传', grip: '拖动排序',
-  eye: '小眼睛', 'eye-off': '闭眼',
+  eye: '小眼睛', 'eye-off': '闭眼', game: '手柄',
 };
 
 /** 桌面与 Dock 上所有可换图标的 App。 */
@@ -117,5 +119,6 @@ export const APP_ICON_TARGETS = [
   { id: 'dress', name: '装扮', icon: 'brush' },
   { id: 'presets', name: '预设', icon: 'reply' },
   { id: 'api', name: '接口', icon: 'code' },
+  { id: 'games', name: '游戏', icon: 'game' },
 ];
 

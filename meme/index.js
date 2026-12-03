@@ -25,6 +25,7 @@ import { walletApp } from './apps/wallet.js';
 import { characterApp } from './apps/characters.js';
 import { charPhoneApp, charPhoneThreadApp, ensureLookup, applyTavernChat } from './apps/charphone.js';
 import { musicApp, musicPlaylistApp, stopMusic } from './apps/music.js';
+import { gamesHubApp, gamesMatchApp, games2048App, gamesSudokuApp } from './apps/games.js';
 import { memoryPresetsApp } from './apps/memory.js';
 import { presetsApp, replyPresetApp } from './apps/presets.js';
 import { extrasApp, extrasSwitchApp, extraDetailApp, emojiApp,
@@ -70,6 +71,10 @@ const APPS = {
   'app-memory-presets': memoryPresetsApp,
   'app-music': musicApp,
   'music-playlist': musicPlaylistApp,
+  'app-games': gamesHubApp,
+  'app-games-match': gamesMatchApp,
+  'app-games-2048': games2048App,
+  'app-games-sudoku': gamesSudokuApp,
   thread: threadApp,
   'thread-settings': threadSettingsApp,
   contact: contactApp,
@@ -85,6 +90,7 @@ const DESKTOP_APPS = [
   { id: 'dress', name: '装扮', icon: 'brush', screen: 2 },
   { id: 'presets', name: '预设', icon: 'reply', screen: 2 },
   { id: 'api', name: '接口', icon: 'code', screen: 2 },
+  { id: 'games', name: '游戏', icon: 'game', screen: 2 },
 ];
 
 const DOCK_APPS = [

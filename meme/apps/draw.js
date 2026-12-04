@@ -438,7 +438,7 @@ export const drawApp = {
           <span class="mp-draw-seed">seed ${esc(String(item.seed))}</span>
         </div>
         <div class="mp-draw-acts">
-          <button class="mp-action-btn" data-act="draw-again" data-i="${index}" type="button">${icon('refresh')}<span>再来一张</span></button>
+          <button class="mp-action-btn" data-act="draw-again" data-i="${index}" type="button">${icon('refresh')}<span>再来</span></button>
           <button class="mp-action-btn" data-act="draw-del" data-i="${index}" type="button">${icon('trash')}<span>删掉</span></button>
         </div>
       </div>`).join('');
@@ -553,7 +553,10 @@ export const drawApp = {
             <span class="mp-draw-bar-name">${esc(drawName(scheme?.name, '默认方案'))}${schemeDirty ? '<i class="mp-draw-dot" aria-label="有未保存改动"></i>' : ''}</span>
             <span class="mp-draw-bar-sub">${esc(apiName)} · ${esc(presetName)}</span>
           </span>
-          <span class="mp-draw-bar-side">${schemeDirty ? '<span class="mp-draw-bar-flag">未保存</span>' : ''}${icon('settings')}</span>
+          <span class="mp-draw-bar-side">
+            ${schemeDirty ? '<span class="mp-draw-bar-flag">未保存</span>' : ''}
+            <span class="mp-draw-bar-go">${icon('settings')}<span>配置</span></span>
+          </span>
         </button>
 
         <div class="mp-group-label">画面</div>
@@ -613,14 +616,9 @@ export const drawApp = {
         <div class="mp-api-note">方案只记「接口 + 提示词预设」的组合；地址、Key、模型在各自展开面板里改。</div>`;
 
     return `
-      <div class="mp-nav">
-        <button class="mp-back" data-act="back" type="button">${icon('back')}</button>
-        <span style="flex:1"></span>
-        ${drawTab === 'config'
-          ? '<span class="mp-draw-nav-title">接口与预设</span>'
-          : `<button class="mp-draw-icon" data-act="draw-tab-config" type="button" aria-label="接口与预设">${icon('settings')}</button>`}
-      </div>
-      <div class="mp-page-body">
+      <button class="mp-back" data-act="back" type="button" hidden></button>
+      <div class="mp-page-body mp-draw-body">
+        ${drawTab === 'config' ? '<div class="mp-draw-config-head">接口与预设</div>' : ''}
         ${drawTab === 'config' ? configView : createView}
       </div>`;
   },

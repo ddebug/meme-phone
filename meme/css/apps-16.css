@@ -231,6 +231,30 @@
 }
 .mp-root .mp-draw-run .mp-i { width: 16px; height: 16px; }
 .mp-root .mp-draw-run.is-busy { opacity: .7; }
+.mp-root .mp-draw-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 9px 11px;
+  border-radius: 11px;
+  background: rgba(217, 75, 75, .09);
+  color: #a84444;
+  font-size: calc(11.5px * var(--font-scale));
+  line-height: calc(1.5 * var(--line-scale));
+}
+.mp-root .mp-draw-error span { flex: 1; min-width: 0; }
+.mp-root .mp-draw-error button {
+  flex: none;
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: rgba(217, 75, 75, .14);
+  color: #8e3a3a;
+  font: inherit;
+  font-size: calc(11px * var(--font-scale));
+  cursor: pointer;
+}
 
 .mp-root .mp-draw-list {
   display: grid;

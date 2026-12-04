@@ -391,6 +391,8 @@ let expandedApiId = '';
 let expandedPromptId = '';
 let writing = false;   // 副 API 正在改写提示词
 let drawTab = 'create'; // create 出图 / config 配接口与预设
+let genAbort = null;    // 当前出图请求，点按钮可以取消
+let lastFailure = '';   // 上一次出图失败的原因，停在页面上别只弹 toast
 
 export const drawApp = {
   id: 'draw', name: '绘图', icon: 'image',
@@ -576,8 +578,12 @@ export const drawApp = {
         </div>
 
         <button class="mp-draw-run${busy ? ' is-busy' : ''}" data-act="draw-run" type="button">
-          ${icon('spark')}<span>${busy ? '生成中…' : '生成一张'}</span>
+          ${icon(busy ? 'stop' : 'spark')}<span>${busy ? '生成中… 点一下取消' : '生成一张'}</span>
         </button>
+        ${lastFailure ? `<div class="mp-draw-error">
+          <span>${esc(lastFailure)}</span>
+          <button data-act="draw-tab-config" type="button">去配置</button>
+        </div>` : ''}
 
         <div class="mp-draw-chips">
           ${rows.map(row => `
@@ -1209,7 +1215,11 @@ export const drawApp = {
     }
 
     if (act === 'draw-run' || act === 'draw-again') {
-      if (draw.busy) { ctx.toast('正在生成…'); return true; }
+      if (draw.busy) {
+        genAbort?.abort();
+        ctx.toast('已取消这次生成');
+        return true;
+      }
       const prompt = act === 'draw-again'
         ? (draw.history[Number(data.i)]?.prompt || draw.lastPrompt)
         : draw.lastPrompt;
@@ -1217,7 +1227,9 @@ export const drawApp = {
         ctx.toast('先写一句画面描述');
         return true;
       }
-      run(ctx, prompt).catch(error => ctx.toast(error.message || '生成失败'));
+      const controller = new AbortController();
+      genAbort = controller;
+      run(ctx, prompt, { signal: controller.signal }).catch(error => ctx.toast(error.message || '生成失败'));
       return true;
     }
 
@@ -1234,7 +1246,7 @@ export const drawApp = {
 
 /* --------------------------------------------------------------- 出图 */
 
-async function run(ctx, prompt) {
+async function run(ctx, prompt, { signal } = {}) {
   const draw = ensure(ctx.state);
   const cfg = draw.config;
   const preset = draw.presets[draw.presetIdx] || draw.presets[0];
@@ -1243,6 +1255,7 @@ async function run(ctx, prompt) {
   const positive = [preset.pos || QUALITY, prompt].filter(Boolean).join(', ');
   const negative = [preset.neg || DEFAULT_NEG].join(', ');
 
+  lastFailure = '';
   draw.busy = true;
   ctx.rerender();
   try {
@@ -1265,6 +1278,8 @@ async function run(ctx, prompt) {
           seed,
           prompt: positive,
           negative,
+          signal,
+          preflight: ep.engine === 'novelai',
         });
         if (result?.url) {
           entry = { id: newId('img'), prompt, seed, url: result.url, at: Date.now(), width: size.w, height: size.h };
@@ -1280,7 +1295,8 @@ async function run(ctx, prompt) {
     if (!entry) {
       /* 正式模式不把占位图当成出图成功存进历史；只有演示预览才给彩色占位。 */
       if (!ctx.demo()) {
-        ctx.toast(failure || '出图失败，没有生成图片');
+        lastFailure = failure || '出图失败，没有生成图片';
+        ctx.toast(lastFailure);
         return;
       }
       entry = {
@@ -1294,6 +1310,7 @@ async function run(ctx, prompt) {
     draw.history = draw.history.slice(0, 18);
   } finally {
     draw.busy = false;
+    genAbort = null;
     ctx.save();
     ctx.rerender();
   }

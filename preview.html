@@ -3901,6 +3901,30 @@ body {
 }
 .mp-root .mp-draw-run .mp-i { width: 16px; height: 16px; }
 .mp-root .mp-draw-run.is-busy { opacity: .7; }
+.mp-root .mp-draw-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 9px 11px;
+  border-radius: 11px;
+  background: rgba(217, 75, 75, .09);
+  color: #a84444;
+  font-size: calc(11.5px * var(--font-scale));
+  line-height: calc(1.5 * var(--line-scale));
+}
+.mp-root .mp-draw-error span { flex: 1; min-width: 0; }
+.mp-root .mp-draw-error button {
+  flex: none;
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: rgba(217, 75, 75, .14);
+  color: #8e3a3a;
+  font: inherit;
+  font-size: calc(11px * var(--font-scale));
+  cursor: pointer;
+}
 
 .mp-root .mp-draw-list {
   display: grid;
@@ -16272,6 +16296,30 @@ async function presetCompletion(preset, { prompt, system, messages, signal = nul
 const NAI_MAX_ATTEMPTS = 4;
 const NAI_MAX_WAIT_MS = 60_000;
 const NAI_TIMEOUT_MS = 90_000;
+const REACH_TIMEOUT_MS = 6_000;
+
+/* 出网自检：只发一个 GET，6 秒没回就当这台设备连不上（被墙 / 没开代理） */
+async function checkImageReachability({ url, timeoutMs = REACH_TIMEOUT_MS } = {}) {
+  const base = String(url || '').trim().replace(/\/+$/, '');
+  if (!base) return { ok: false, ms: 0, error: '接口地址是空的' };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const started = Date.now();
+  try {
+    const res = await fetch(`${base}/`, { method: 'GET', cache: 'no-store', signal: controller.signal });
+    return { ok: true, ms: Date.now() - started, status: res.status };
+  } catch (error) {
+    const timedOut = controller.signal.aborted;
+    return {
+      ok: false,
+      ms: Date.now() - started,
+      timedOut,
+      error: timedOut ? `${Math.round(timeoutMs / 1000)} 秒内没有响应` : (error?.message || '请求失败'),
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 function isNaiV5Model(model) {
   return /nai-diffusion-5/i.test(String(model || ''));
@@ -16286,6 +16334,7 @@ async function novelaiImage({
   engine = 'novelai',
   url, key, model, width, height, steps = 28, scale = 5,
   sampler = 'k_euler_ancestral', noise = 'karras', seed, prompt = '', negative = '',
+  signal, preflight = false,
 }) {
   const base = String(url || 'https://image.novelai.net').trim().replace(/\/+$/, '');
   const token = String(key || '').trim();
@@ -16304,6 +16353,16 @@ async function novelaiImage({
   /* 只用小手机自己配的 Key 直连，不借酒馆里存的那把 */
   if (!token) throw new Error('先填 NovelAI 的 Key');
 
+  /* 先花最多 6 秒确认这台设备能不能出网，别让整页卡在「生成中」 */
+  if (preflight) {
+    const reach = await checkImageReachability({ url: base });
+    if (!reach.ok) {
+      const error = new Error(`连不上 ${base}：${reach.error}。这台设备直连 NovelAI 不通，先开代理/TUN，或把接口地址换成能出网的反向代理`);
+      error.network = true;
+      throw error;
+    }
+  }
+
   const streamModel = isNaiV5Model(model);
   const payload = buildNaiPayload({ model, width, height, steps, scale, sampler, noise, seed, prompt, negative, streamModel });
   const endpoint = naiEndpoint(base, streamModel ? 'generate-image-stream' : 'generate-image');
@@ -16312,6 +16371,11 @@ async function novelaiImage({
   for (let attempt = 1; ; attempt += 1) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), NAI_TIMEOUT_MS);
+    const cancel = () => controller.abort();
+    if (signal) {
+      if (signal.aborted) cancel();
+      else signal.addEventListener('abort', cancel, { once: true });
+    }
     try {
       let res;
       try {
@@ -16322,6 +16386,11 @@ async function novelaiImage({
           signal: controller.signal,
         });
       } catch (error) {
+        if (signal?.aborted) {
+          const cancelled = new Error('已取消生成');
+          cancelled.cancelled = true;
+          throw cancelled;
+        }
         if (controller.signal.aborted) {
           const timedOut = new Error(`NovelAI 生成超时（${Math.round(NAI_TIMEOUT_MS / 1000)}s），没收到图片`);
           timedOut.timeout = true;
@@ -16351,6 +16420,7 @@ async function novelaiImage({
       await naiDelay(waitMs);
     } finally {
       clearTimeout(timer);
+      signal?.removeEventListener?.('abort', cancel);
     }
   }
 
@@ -16377,6 +16447,7 @@ function parseRetryAfter(value) {
 }
 
 function naiShouldRetry(error, attempt) {
+  if (error?.cancelled) return false;
   if (attempt >= NAI_MAX_ATTEMPTS) return false;
   const status = typeof error?.status === 'number' ? error.status : undefined;
   if (status !== undefined) {
@@ -17287,6 +17358,7 @@ exports["branchGenerating"] = branchGenerating;
 exports["branchReply"] = branchReply;
 exports["stopTavernGeneration"] = stopTavernGeneration;
 exports["chatCompletionsRoot"] = chatCompletionsRoot;
+exports["checkImageReachability"] = checkImageReachability;
 exports["novelaiImage"] = novelaiImage;
 exports["savedSettingsObject"] = savedSettingsObject;
 exports["decodeImagePayload"] = decodeImagePayload;
@@ -28603,6 +28675,8 @@ let expandedApiId = '';
 let expandedPromptId = '';
 let writing = false;   // 副 API 正在改写提示词
 let drawTab = 'create'; // create 出图 / config 配接口与预设
+let genAbort = null;    // 当前出图请求，点按钮可以取消
+let lastFailure = '';   // 上一次出图失败的原因，停在页面上别只弹 toast
 
 const drawApp = {
   id: 'draw', name: '绘图', icon: 'image',
@@ -28788,8 +28862,12 @@ const drawApp = {
         </div>
 
         <button class="mp-draw-run${busy ? ' is-busy' : ''}" data-act="draw-run" type="button">
-          ${icon('spark')}<span>${busy ? '生成中…' : '生成一张'}</span>
+          ${icon(busy ? 'stop' : 'spark')}<span>${busy ? '生成中… 点一下取消' : '生成一张'}</span>
         </button>
+        ${lastFailure ? `<div class="mp-draw-error">
+          <span>${esc(lastFailure)}</span>
+          <button data-act="draw-tab-config" type="button">去配置</button>
+        </div>` : ''}
 
         <div class="mp-draw-chips">
           ${rows.map(row => `
@@ -29421,7 +29499,11 @@ const drawApp = {
     }
 
     if (act === 'draw-run' || act === 'draw-again') {
-      if (draw.busy) { ctx.toast('正在生成…'); return true; }
+      if (draw.busy) {
+        genAbort?.abort();
+        ctx.toast('已取消这次生成');
+        return true;
+      }
       const prompt = act === 'draw-again'
         ? (draw.history[Number(data.i)]?.prompt || draw.lastPrompt)
         : draw.lastPrompt;
@@ -29429,7 +29511,9 @@ const drawApp = {
         ctx.toast('先写一句画面描述');
         return true;
       }
-      run(ctx, prompt).catch(error => ctx.toast(error.message || '生成失败'));
+      const controller = new AbortController();
+      genAbort = controller;
+      run(ctx, prompt, { signal: controller.signal }).catch(error => ctx.toast(error.message || '生成失败'));
       return true;
     }
 
@@ -29446,7 +29530,7 @@ const drawApp = {
 
 /* --------------------------------------------------------------- 出图 */
 
-async function run(ctx, prompt) {
+async function run(ctx, prompt, { signal } = {}) {
   const draw = ensure(ctx.state);
   const cfg = draw.config;
   const preset = draw.presets[draw.presetIdx] || draw.presets[0];
@@ -29455,6 +29539,7 @@ async function run(ctx, prompt) {
   const positive = [preset.pos || QUALITY, prompt].filter(Boolean).join(', ');
   const negative = [preset.neg || DEFAULT_NEG].join(', ');
 
+  lastFailure = '';
   draw.busy = true;
   ctx.rerender();
   try {
@@ -29477,6 +29562,8 @@ async function run(ctx, prompt) {
           seed,
           prompt: positive,
           negative,
+          signal,
+          preflight: ep.engine === 'novelai',
         });
         if (result?.url) {
           entry = { id: newId('img'), prompt, seed, url: result.url, at: Date.now(), width: size.w, height: size.h };
@@ -29492,7 +29579,8 @@ async function run(ctx, prompt) {
     if (!entry) {
       /* 正式模式不把占位图当成出图成功存进历史；只有演示预览才给彩色占位。 */
       if (!ctx.demo()) {
-        ctx.toast(failure || '出图失败，没有生成图片');
+        lastFailure = failure || '出图失败，没有生成图片';
+        ctx.toast(lastFailure);
         return;
       }
       entry = {
@@ -29506,6 +29594,7 @@ async function run(ctx, prompt) {
     draw.history = draw.history.slice(0, 18);
   } finally {
     draw.busy = false;
+    genAbort = null;
     ctx.save();
     ctx.rerender();
   }

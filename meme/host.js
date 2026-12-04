@@ -996,6 +996,30 @@ async function presetCompletion(preset, { prompt, system, messages, signal = nul
 const NAI_MAX_ATTEMPTS = 4;
 const NAI_MAX_WAIT_MS = 60_000;
 const NAI_TIMEOUT_MS = 90_000;
+const REACH_TIMEOUT_MS = 6_000;
+
+/* 出网自检：只发一个 GET，6 秒没回就当这台设备连不上（被墙 / 没开代理） */
+export async function checkImageReachability({ url, timeoutMs = REACH_TIMEOUT_MS } = {}) {
+  const base = String(url || '').trim().replace(/\/+$/, '');
+  if (!base) return { ok: false, ms: 0, error: '接口地址是空的' };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const started = Date.now();
+  try {
+    const res = await fetch(`${base}/`, { method: 'GET', cache: 'no-store', signal: controller.signal });
+    return { ok: true, ms: Date.now() - started, status: res.status };
+  } catch (error) {
+    const timedOut = controller.signal.aborted;
+    return {
+      ok: false,
+      ms: Date.now() - started,
+      timedOut,
+      error: timedOut ? `${Math.round(timeoutMs / 1000)} 秒内没有响应` : (error?.message || '请求失败'),
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 function isNaiV5Model(model) {
   return /nai-diffusion-5/i.test(String(model || ''));
@@ -1010,6 +1034,7 @@ export async function novelaiImage({
   engine = 'novelai',
   url, key, model, width, height, steps = 28, scale = 5,
   sampler = 'k_euler_ancestral', noise = 'karras', seed, prompt = '', negative = '',
+  signal, preflight = false,
 }) {
   const base = String(url || 'https://image.novelai.net').trim().replace(/\/+$/, '');
   const token = String(key || '').trim();
@@ -1028,6 +1053,16 @@ export async function novelaiImage({
   /* 只用小手机自己配的 Key 直连，不借酒馆里存的那把 */
   if (!token) throw new Error('先填 NovelAI 的 Key');
 
+  /* 先花最多 6 秒确认这台设备能不能出网，别让整页卡在「生成中」 */
+  if (preflight) {
+    const reach = await checkImageReachability({ url: base });
+    if (!reach.ok) {
+      const error = new Error(`连不上 ${base}：${reach.error}。这台设备直连 NovelAI 不通，先开代理/TUN，或把接口地址换成能出网的反向代理`);
+      error.network = true;
+      throw error;
+    }
+  }
+
   const streamModel = isNaiV5Model(model);
   const payload = buildNaiPayload({ model, width, height, steps, scale, sampler, noise, seed, prompt, negative, streamModel });
   const endpoint = naiEndpoint(base, streamModel ? 'generate-image-stream' : 'generate-image');
@@ -1036,6 +1071,11 @@ export async function novelaiImage({
   for (let attempt = 1; ; attempt += 1) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), NAI_TIMEOUT_MS);
+    const cancel = () => controller.abort();
+    if (signal) {
+      if (signal.aborted) cancel();
+      else signal.addEventListener('abort', cancel, { once: true });
+    }
     try {
       let res;
       try {
@@ -1046,6 +1086,11 @@ export async function novelaiImage({
           signal: controller.signal,
         });
       } catch (error) {
+        if (signal?.aborted) {
+          const cancelled = new Error('已取消生成');
+          cancelled.cancelled = true;
+          throw cancelled;
+        }
         if (controller.signal.aborted) {
           const timedOut = new Error(`NovelAI 生成超时（${Math.round(NAI_TIMEOUT_MS / 1000)}s），没收到图片`);
           timedOut.timeout = true;
@@ -1075,6 +1120,7 @@ export async function novelaiImage({
       await naiDelay(waitMs);
     } finally {
       clearTimeout(timer);
+      signal?.removeEventListener?.('abort', cancel);
     }
   }
 
@@ -1101,6 +1147,7 @@ function parseRetryAfter(value) {
 }
 
 function naiShouldRetry(error, attempt) {
+  if (error?.cancelled) return false;
   if (attempt >= NAI_MAX_ATTEMPTS) return false;
   const status = typeof error?.status === 'number' ? error.status : undefined;
   if (status !== undefined) {

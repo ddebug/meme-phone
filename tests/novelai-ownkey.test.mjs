@@ -99,3 +99,53 @@ test('V5 依旧直接请求事件流端点', async () => {
   assert.equal(calls.length, 1);
   assert.match(calls[0], /\/ai\/generate-image-stream$/);
 });
+
+test('出图前先自检连通性，连不上就不发 POST', async () => {
+  const calls = [];
+  globalThis.fetch = async (url, options = {}) => {
+    calls.push({ url: String(url), method: options.method || 'GET' });
+    throw new Error('Failed to fetch');
+  };
+  await assert.rejects(
+    () => novelaiImage({
+      url: 'https://image.novelai.net', key: 'k', model: 'nai-diffusion-4-full',
+      width: 64, height: 64, prompt: 'x', preflight: true,
+    }),
+    /连不上 https:\/\/image\.novelai\.net/,
+  );
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, 'GET');
+});
+
+test('自检通过后才发真正的出图请求', async () => {
+  const calls = [];
+  globalThis.fetch = async (url, options = {}) => {
+    calls.push({ url: String(url), method: options.method || 'GET' });
+    if ((options.method || 'GET') === 'GET') return new Response('', { status: 200 });
+    return reply(PNG_B64, 'image/png');
+  };
+  const out = await novelaiImage({
+    url: 'https://image.novelai.net', key: 'k', model: 'nai-diffusion-4-full',
+    width: 64, height: 64, prompt: 'x', preflight: true,
+  });
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].method, 'GET');
+  assert.equal(calls[1].method, 'POST');
+  assert.match(out.url, /^data:image\/png;base64,/);
+});
+
+test('取消生成会中止请求，不再重试', async () => {
+  let calls = 0;
+  globalThis.fetch = (url, options = {}) => new Promise((resolve, reject) => {
+    calls += 1;
+    options.signal.addEventListener('abort', () => reject(new Error('aborted')));
+  });
+  const controller = new AbortController();
+  const pending = novelaiImage({
+    url: 'https://image.novelai.net', key: 'k', model: 'nai-diffusion-4-full',
+    width: 64, height: 64, prompt: 'x', signal: controller.signal,
+  });
+  setTimeout(() => controller.abort(), 10);
+  await assert.rejects(pending, /已取消生成/);
+  assert.equal(calls, 1);
+});

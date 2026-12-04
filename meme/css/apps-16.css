@@ -58,6 +58,106 @@
 }
 .mp-root .mp-draw-desc .mp-i { width: 16px; height: 16px; color: var(--lav); flex: none; }
 
+/* 出图页只留一条方案摘要，接口/预设都收进下一层配置 */
+.mp-root .mp-draw-bar {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 4px;
+  padding: 11px 13px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--card);
+  box-shadow: var(--shadow-s);
+  text-align: left;
+  font: inherit;
+  color: var(--text);
+  cursor: pointer;
+}
+.mp-root .mp-draw-bar-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.mp-root .mp-draw-bar-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: calc(13px * var(--font-scale));
+  font-weight: 600;
+}
+.mp-root .mp-draw-bar-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(11.5px * var(--font-scale));
+  color: var(--text-3);
+}
+.mp-root .mp-draw-dot { width: 6px; height: 6px; border-radius: 50%; background: #e08a5e; flex: none; }
+.mp-root .mp-draw-bar-side { display: flex; align-items: center; gap: 6px; color: var(--text-4); flex: none; }
+.mp-root .mp-draw-bar-side .mp-i { width: 15px; height: 15px; }
+.mp-root .mp-draw-bar-flag { font-size: calc(10.5px * var(--font-scale)); color: #c4784a; }
+
+.mp-root .mp-draw-tools { display: flex; gap: 8px; margin-top: 8px; }
+.mp-root .mp-draw-ai {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 10px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--field-solid);
+  color: var(--text-2);
+  font: inherit;
+  font-size: calc(12.5px * var(--font-scale));
+  cursor: pointer;
+}
+.mp-root .mp-draw-ai .mp-i { width: 14px; height: 14px; color: var(--lav); }
+.mp-root .mp-draw-ai:disabled { opacity: .6; }
+.mp-root .mp-draw-src {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 44%;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--field-solid);
+  color: var(--text-3);
+  font: inherit;
+  font-size: calc(11px * var(--font-scale));
+  cursor: pointer;
+}
+.mp-root .mp-draw-src span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mp-root .mp-draw-src .mp-i { width: 12px; height: 12px; flex: none; }
+
+.mp-root .mp-draw-chips {
+  display: flex;
+  gap: 7px;
+  margin-top: 10px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+}
+.mp-root .mp-draw-chips::-webkit-scrollbar { display: none; }
+.mp-root .mp-draw-chip {
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 7px 11px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--card);
+  box-shadow: var(--shadow-s);
+  font: inherit;
+  font-size: calc(11.5px * var(--font-scale));
+  color: var(--text-3);
+  cursor: pointer;
+}
+.mp-root .mp-draw-chip b { font-weight: 500; color: var(--text); }
+
+.mp-root .mp-draw-nav-title { font-size: calc(12px * var(--font-scale)); color: var(--text-3); }
+
 .mp-root .mp-draw-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);

@@ -390,6 +390,7 @@ let drawDel = null;    // { kind: 'scheme' | 'api' | 'preset', id }
 let expandedApiId = '';
 let expandedPromptId = '';
 let writing = false;   // 副 API 正在改写提示词
+let drawTab = 'create'; // create 出图 / config 配接口与预设
 
 export const drawApp = {
   id: 'draw', name: '绘图', icon: 'image',
@@ -490,23 +491,12 @@ export const drawApp = {
         </div>`;
     }).join('');
 
-    return `
-      <div class="mp-nav">
-        <button class="mp-back" data-act="back" type="button">${icon('back')}</button>
-        <span style="flex:1"></span>
-      </div>
-      <div class="mp-page-body">
-        
-        <div class="mp-draw-state${ready ? ' is-on' : ''}">
-          ${icon(ready ? 'spark' : 'help')}
-          <span>${ready
-            ? `已接「${esc(ep.name)}」${ep.model ? ` · ${esc(ep.model)}` : ''}`
-            : (ep.engine === 'custom'
-              ? '还没填自定义接口地址，现在是演示出图'
-              : `${esc(ep.name)} 的 Key 还没填，现在是演示出图`)}</span>
-          <button class="mp-draw-state-btn" data-act="${ep.engine === 'custom' ? 'draw-url' : 'draw-key'}" type="button">${ep.engine === 'custom' ? '改地址' : '填 Key'}</button>
-        </div>
+    const apiName = image.activeId && apiPresets.find(p => p.id === image.activeId)
+      ? apiPresets.find(p => p.id === image.activeId).name
+      : '未选接口';
+    const presetName = preset?.name || `预设 ${draw.presetIdx + 1}`;
 
+    const schemeCard = `
         <section class="mp-ios-card mp-api-scheme" aria-label="当前绘图方案">
           <div class="mp-api-sec-head is-inside">
             <div class="mp-api-sec-copy">
@@ -544,8 +534,62 @@ export const drawApp = {
 
           ${drawEdit?.kind === 'scheme' ? nameEditBlock('scheme', drawEdit.value) : ''}
           ${drawDel?.kind === 'scheme' ? deleteConfirmBlock('scheme', `只会删「${drawName(scheme?.name, '当前方案')}」这套组合，接口预设和提示词预设都还在。`) : ''}
-        </section>
+        </section>`;
 
+    const statusBanner = ready ? '' : `
+        <div class="mp-draw-state">
+          ${icon('help')}
+          <span>${ep.engine === 'custom'
+            ? '还没填自定义接口地址，现在是演示出图'
+            : `${esc(ep.name)} 的 Key 还没填，现在是演示出图`}</span>
+          <button class="mp-draw-state-btn" data-act="${ep.engine === 'custom' ? 'draw-url' : 'draw-key'}" type="button">${ep.engine === 'custom' ? '改地址' : '填 Key'}</button>
+        </div>`;
+
+    const createView = `
+        ${statusBanner}
+
+        <button class="mp-draw-bar" data-act="draw-tab-config" type="button">
+          <span class="mp-draw-bar-main">
+            <span class="mp-draw-bar-name">${esc(drawName(scheme?.name, '默认方案'))}${schemeDirty ? '<i class="mp-draw-dot" aria-label="有未保存改动"></i>' : ''}</span>
+            <span class="mp-draw-bar-sub">${esc(apiName)} · ${esc(presetName)}</span>
+          </span>
+          <span class="mp-draw-bar-side">${schemeDirty ? '<span class="mp-draw-bar-flag">未保存</span>' : ''}${icon('settings')}</span>
+        </button>
+
+        <div class="mp-group-label">画面</div>
+        <button class="mp-draw-desc" data-act="draw-prompt" type="button">
+          ${draw.lastPrompt
+            ? `<span class="mp-draw-desc-text">${esc(draw.lastPrompt)}</span>`
+            : `<span class="mp-draw-desc-empty">写一句中文画面，比如「沈砚坐在便利店门口的台阶上，夜里，侧脸，路灯下抽烟」</span>`}
+          ${icon('brush')}
+        </button>
+        <div class="mp-draw-tools">
+          <button class="mp-draw-ai" data-act="draw-ai-prompt" type="button" ${writing ? 'disabled' : ''}>
+            ${icon('spark')}<span>${writing ? '副 API 在写…' : '改写成 NAI 提示词'}</span>
+          </button>
+          <button class="mp-draw-src" data-act="draw-ai-api" type="button" title="换一套接口来写提示词">
+            <span>${esc(auxPrompt.preset?.name || '没配副 API')}</span>${icon('chevron')}
+          </button>
+        </div>
+
+        <button class="mp-draw-run${busy ? ' is-busy' : ''}" data-act="draw-run" type="button">
+          ${icon('spark')}<span>${busy ? '生成中…' : '生成一张'}</span>
+        </button>
+
+        <div class="mp-draw-chips">
+          ${rows.map(row => `
+            <button class="mp-draw-chip" data-act="${row.act}" type="button">
+              <span>${esc(row.label)}</span><b>${esc(String(row.value))}</b>
+            </button>`).join('')}
+        </div>
+
+        ${draw.history.length ? `
+          <div class="mp-group-label" style="margin-top:16px">最近生成</div>
+          <div class="mp-draw-list">${history}</div>` : ''}`;
+
+    const configView = `
+        ${statusBanner}
+        ${schemeCard}
         <div class="mp-api-sec-head">
           <div class="mp-api-sec-copy">
             <div class="mp-api-sec-title">绘图接口</div>
@@ -566,40 +610,18 @@ export const drawApp = {
         </div>
         <div class="mp-api-list">${promptRows}</div>
 
-        <div class="mp-api-note">方案只记「接口 + 提示词预设」的组合；地址、Key、模型在各自展开面板里改。</div>
+        <div class="mp-api-note">方案只记「接口 + 提示词预设」的组合；地址、Key、模型在各自展开面板里改。</div>`;
 
-        <div class="mp-group-label" style="margin-top:14px">画面</div>
-        <button class="mp-draw-desc" data-act="draw-prompt" type="button">
-          ${draw.lastPrompt
-            ? `<span class="mp-draw-desc-text">${esc(draw.lastPrompt)}</span>`
-            : `<span class="mp-draw-desc-empty">写一句中文画面，比如「沈砚坐在便利店门口的台阶上，夜里，侧脸，路灯下抽烟」</span>`}
-          ${icon('brush')}
-        </button>
-        <div style="display:flex;gap:8px;align-items:stretch">
-          <button class="mp-api-more-btn" style="flex:1" data-act="draw-ai-prompt" type="button" ${writing ? 'disabled' : ''}>
-            ${icon('spark')}<span>${writing ? '副 API 在写…' : '改成 NAI 提示词'}</span>
-          </button>
-          <button class="mp-api-more-btn" data-act="draw-ai-api" type="button" title="换一套接口来写提示词">
-            <span>${esc(auxPrompt.preset?.name || '没配副 API')}</span>${icon('chevron')}
-          </button>
-        </div>
-
-        <button class="mp-draw-run${busy ? ' is-busy' : ''}" data-act="draw-run" type="button">
-          ${icon('spark')}<span>${busy ? '生成中…' : '生成一张'}</span>
-        </button>
-
-        <div class="mp-group-label" style="margin-top:12px">参数</div>
-        <div class="mp-draw-grid">
-          ${rows.map(row => `
-            <button class="mp-draw-param" data-act="${row.act}" type="button">
-              <span>${esc(row.label)}</span>
-              <span class="mp-draw-val">${esc(String(row.value))}</span>
-            </button>`).join('')}
-        </div>
-
-        ${draw.history.length ? `
-          <div class="mp-group-label" style="margin-top:16px">最近生成</div>
-          <div class="mp-draw-list">${history}</div>` : ''}
+    return `
+      <div class="mp-nav">
+        <button class="mp-back" data-act="back" type="button">${icon('back')}</button>
+        <span style="flex:1"></span>
+        ${drawTab === 'config'
+          ? '<span class="mp-draw-nav-title">接口与预设</span>'
+          : `<button class="mp-draw-icon" data-act="draw-tab-config" type="button" aria-label="接口与预设">${icon('settings')}</button>`}
+      </div>
+      <div class="mp-page-body">
+        ${drawTab === 'config' ? configView : createView}
       </div>`;
   },
 
@@ -614,6 +636,37 @@ export const drawApp = {
 
     const apiById = id => apiPresets.find(p => p.id === String(id || '')) || activeApiPreset || null;
     const promptById = id => draw.presets.find(p => p.id === String(id || '')) || activePrompt || null;
+
+    /* 配置是出图的下一层：在配置里按返回先退回出图，再按一次才离开 App */
+    if (act === 'back' && drawTab === 'config') {
+      drawTab = 'create';
+      drawEdit = null;
+      drawDel = null;
+      ctx.rerender();
+      return true;
+    }
+
+    if (act === 'draw-tab-config') {
+      drawTab = 'config';
+      drawEdit = null;
+      drawDel = null;
+      ctx.rerender();
+      return true;
+    }
+
+    if (act === 'draw-tab-create') {
+      drawTab = 'create';
+      ctx.rerender();
+      return true;
+    }
+
+    /* 回桌面时把配置页收起来，下次进来还是出图页 */
+    if (act === 'home') {
+      drawTab = 'create';
+      drawEdit = null;
+      drawDel = null;
+      return false;
+    }
 
     if (act === 'draw-scheme') {
       const picked = draw.schemes.find(item => item.id === String(data.value || ''));

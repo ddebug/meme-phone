@@ -98,6 +98,7 @@ preview.html#app-settings&night        末尾加 night 走夜间主题
 - **绘图接口完全独立**（存在 `settings.image`，不进聊天预设）：引擎三选一，NovelAI 官方 / 豆包·火山方舟 / 自定义 OpenAI 风格接口。
 - **接豆包**：地址默认 `https://ark.cn-beijing.volces.com/api/v3/images/generations`，Key 填火山方舟控制台的 `ARK_API_KEY`（不是豆包 App 账号），模型 Seedream 4.5 / 4.0 / 3.0。请求发 `model`、`prompt`、`size`、`response_format: b64_json`、`watermark: false`，4.x 多带一个 `sequential_image_generation: disabled`。
 - **提示词预设**跟接口分开：名字 + 正向 + 反向，能建副本、改名、删掉；出图后可「再来一张」。没配好时不出网，只落一条演示记录并提示去哪填。
+- **绘图页分两层**：默认只留方案摘要、画面、生成按钮、参数和最近生成；接口预设、提示词预设、方案编辑都收进右上角齿轮的「接口与预设」页，返回键先退回出图页。
 - **副 API**（`settings.aux`）：一套独立接口，专门干杂活。总结聊天、写绘图提示词、助手 agent **默认都走它**，而且三件事各自能点开换——「接口」页顶部有默认副 API 行和三条功能行，绘图页按钮旁、助手状态卡、聊天长按菜单里也各有一个换接口入口。解析顺序是：该功能单独指定 → 默认副 API → 外部非酒馆接口兜底；只有酒馆接口时副 API 为空，不会偷偷借酒馆模型。豆包直接点「新建豆包（火山方舟）接口」，地址填 `https://ark.cn-beijing.volces.com/api/v3`，Key 用 `ARK_API_KEY`，模型填推理接入点 `ep-…`。**不读酒馆里存的 Key**，谁出图/谁说话就用谁自己的凭据。
 - **助手**：内置 agent 只有三个工具——总结某人聊天（`summary`）、改写绘图提示词（`prompt`）、打开 App（`open`），模型按 JSON 决策，最多走三步；对话存在 `state.assistant.messages`，跟手机一起备份。
 

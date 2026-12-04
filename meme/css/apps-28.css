@@ -558,9 +558,11 @@
 
 /* 消消乐 */
 .mp-gm-board {
+  --gm-gap: 5px;
   display: grid;
-  gap: 5px;
+  gap: var(--gm-gap);
   padding: 10px;
+  overflow: hidden;
 }
 
 .mp-gm-cell {
@@ -585,6 +587,65 @@
     inset 0 0 0 1px rgba(255, 255, 255, .8),
     0 8px 16px rgba(142, 123, 242, .34);
   z-index: 2;
+}
+
+/* 交换 / 消除 / 下落 / 无效抖动 */
+.mp-gm-cell { will-change: transform; }
+
+.mp-gm-cell.is-swap {
+  z-index: 3;
+  animation: gm-swap .13s ease-in-out forwards;
+}
+@keyframes gm-swap {
+  from { transform: translate(0, 0); }
+  to {
+    transform: translate(
+      calc(var(--sx) * (100% + var(--gm-gap))),
+      calc(var(--sy) * (100% + var(--gm-gap)))
+    );
+  }
+}
+
+.mp-gm-cell.is-pop {
+  z-index: 2;
+  animation: gm-pop .17s ease-in forwards;
+}
+@keyframes gm-pop {
+  0% { transform: scale(1); opacity: 1; }
+  45% { transform: scale(1.14); opacity: 1; }
+  100% { transform: scale(.18) rotate(10deg); opacity: 0; }
+}
+
+.mp-gm-cell.is-drop {
+  animation: gm-drop .21s cubic-bezier(.22, 1.12, .36, 1) both;
+  animation-delay: calc(var(--row) * 14ms);
+}
+@keyframes gm-drop {
+  from { transform: translateY(-145%); opacity: .12; }
+  70% { opacity: 1; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+.mp-gm-cell.is-bad { animation: gm-bad .18s ease; }
+@keyframes gm-bad {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-9%); }
+  75% { transform: translateX(9%); }
+}
+
+.mp-gm-pill b.is-bump {
+  display: inline-block;
+  animation: gm-bump .3s cubic-bezier(.3, 1.6, .5, 1);
+}
+@keyframes gm-bump {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.32); }
+  100% { transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mp-gm-cell,
+  .mp-gm-pill b.is-bump { animation: none !important; transition: none !important; }
 }
 
 .mp-gm-g0 { background-image: url("../../assets/games/gem-0.png"); }
@@ -773,7 +834,7 @@
 
 /* 小屏：格子更紧，方向盘略小 */
 @media (max-width: 360px) {
-  .mp-gm-board { gap: 4px; padding: 8px; border-radius: 20px; }
+  .mp-gm-board { --gm-gap: 4px; padding: 8px; border-radius: 20px; }
   .mp-gm-cell { border-radius: 11px; }
   .mp-gm-t2048-board { gap: 6px; padding: 8px; }
   .mp-gm-t2048 { border-radius: 12px; font-size: calc(16px * var(--font-scale)); }

@@ -78,25 +78,6 @@ function matchDrop() {
   }
 }
 
-function matchCascade() {
-  const m = G.match;
-  let gained = 0;
-  for (;;) {
-    const mark = matchFind();
-    if (mark.size === 0) break;
-    gained += mark.size * 10;
-    mark.forEach(key => {
-      const [r, c] = key.split(',').map(Number);
-      m.board[r][c] = -1;
-    });
-    matchDrop();
-  }
-  if (gained > 0) {
-    m.score += gained;
-    if (m.score > m.best) m.best = m.score;
-  }
-}
-
 function matchSwap(a, b) {
   const board = G.match.board;
   const t = board[a.r][a.c];
@@ -104,44 +85,121 @@ function matchSwap(a, b) {
   board[b.r][b.c] = t;
 }
 
-function matchPick(r, c) {
+/* 动效节奏：交换 130ms → 消除 170ms → 下落 210ms，一轮连锁约 0.5s */
+const MATCH_T = { swap: 130, pop: 170, drop: 270, bad: 180 };
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+/** 连锁消除，带「炸开 → 下落」两段动画；每轮都先把分数写进状态再重绘。 */
+async function matchCascadeAnimated(ctx) {
+  const m = G.match;
+  for (;;) {
+    const mark = matchFind();
+    if (mark.size === 0) break;
+
+    const gained = mark.size * 10;
+    m.score += gained;
+    if (m.score > m.best) m.best = m.score;
+    m.gain = gained;
+    m.anim = { type: 'pop', set: mark };
+    ctx.rerender();
+    await sleep(MATCH_T.pop);
+
+    mark.forEach(key => {
+      const [r, c] = key.split(',').map(Number);
+      m.board[r][c] = -1;
+    });
+    matchDrop();
+    m.anim = { type: 'drop' };
+    m.gain = 0;
+    ctx.rerender();
+    await sleep(MATCH_T.drop);
+  }
+  m.anim = null;
+  ctx.rerender();
+}
+
+async function matchPick(ctx, r, c) {
   const m = G.match;
   if (m.busy) return;
   const cur = { r, c };
-  if (!m.selected) { m.selected = cur; return; }
-  if (m.selected.r === r && m.selected.c === c) { m.selected = null; return; }
-  const adjacent = Math.abs(m.selected.r - r) + Math.abs(m.selected.c - c) === 1;
-  if (!adjacent) { m.selected = cur; return; }
 
-  const a = m.selected, b = cur;
-  matchSwap(a, b);
-  if (matchFind().size === 0) {
-    matchSwap(a, b); // 无效交换换回
-    m.selected = null;
+  if (!m.selected) {
+    m.selected = cur;
+    ctx.rerender();
     return;
   }
+  if (m.selected.r === r && m.selected.c === c) {
+    m.selected = null;
+    ctx.rerender();
+    return;
+  }
+  const adjacent = Math.abs(m.selected.r - r) + Math.abs(m.selected.c - c) === 1;
+  if (!adjacent) {
+    m.selected = cur;
+    ctx.rerender();
+    return;
+  }
+
+  const a = m.selected, b = cur;
   m.selected = null;
   m.busy = true;
-  matchCascade();
+
+  // 先让两颗宝石滑到对方位置，再真正换值重绘，视觉上是连续的
+  m.anim = { type: 'swap', a, b, dr: b.r - a.r, dc: b.c - a.c };
+  ctx.rerender();
+  await sleep(MATCH_T.swap);
+
+  matchSwap(a, b);
+  if (matchFind().size === 0) {
+    matchSwap(a, b); // 无效交换换回，并抖一下
+    m.anim = { type: 'bad', a, b };
+    ctx.rerender();
+    await sleep(MATCH_T.bad);
+    m.anim = null;
+    m.busy = false;
+    ctx.rerender();
+    return;
+  }
+
+  m.anim = null;
+  await matchCascadeAnimated(ctx);
   m.busy = false;
+  ctx.rerender();
 }
 
 function matchReset() {
   const m = G.match;
   m.score = 0; m.selected = null; m.busy = false;
+  m.anim = null; m.gain = 0;
   matchBuild();
 }
 
 function matchRender(ctx) {
   const m = G.match;
   if (!m.board) matchReset();
+  const anim = m.anim;
   const cells = [];
   for (let r = 0; r < MATCH_ROWS; r++) {
     for (let c = 0; c < MATCH_COLS; c++) {
       const v = m.board[r][c];
       const sel = m.selected && m.selected.r === r && m.selected.c === c;
+      let cls = '';
+      let style = `--row:${r};--col:${c}`;
+      if (anim?.type === 'swap') {
+        if (anim.a.r === r && anim.a.c === c) {
+          cls = ' is-swap'; style += `;--sx:${anim.dc};--sy:${anim.dr}`;
+        } else if (anim.b.r === r && anim.b.c === c) {
+          cls = ' is-swap'; style += `;--sx:${-anim.dc};--sy:${-anim.dr}`;
+        }
+      } else if (anim?.type === 'pop' && anim.set.has(`${r},${c}`)) {
+        cls = ' is-pop';
+      } else if (anim?.type === 'drop') {
+        cls = ' is-drop';
+      } else if (anim?.type === 'bad' && ((anim.a.r === r && anim.a.c === c) || (anim.b.r === r && anim.b.c === c))) {
+        cls = ' is-bad';
+      }
       cells.push(`
-        <button class="mp-gm-cell mp-gm-g${v}${sel ? ' is-sel' : ''}"
+        <button class="mp-gm-cell mp-gm-g${v}${sel ? ' is-sel' : ''}${cls}" style="${style}"
           data-act="gm-pick" data-r="${r}" data-c="${c}" type="button" aria-label="宝石 ${r + 1}-${c + 1}"></button>`);
     }
   }
@@ -152,7 +210,7 @@ function matchRender(ctx) {
     </div>
     <div class="mp-page-body">
       <div class="mp-gm-stat-row">
-        <span class="mp-gm-pill">得分<b>${m.score}</b></span>
+        <span class="mp-gm-pill">得分<b class="${m.gain ? 'is-bump' : ''}">${m.score}</b></span>
         <span class="mp-gm-pill">最高<b>${m.best}</b></span>
         <button class="mp-mini-btn" data-act="gm-match-reset" type="button">重开</button>
       </div>
@@ -164,8 +222,7 @@ function matchRender(ctx) {
 
 function matchHandle(ctx, act, data) {
   if (act === 'gm-pick') {
-    matchPick(Number(data.r), Number(data.c));
-    ctx.rerender();
+    void matchPick(ctx, Number(data.r), Number(data.c));
     return true;
   }
   if (act === 'gm-match-reset') {

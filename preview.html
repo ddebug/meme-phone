@@ -3492,14 +3492,15 @@ body {
   bottom: 8px;
 }
 
+/* 点击热区只包住小横条上下一小圈，不再外扩成一大片盖住页面底部按钮，避免误触回桌面 */
 .mp-home-bar::after {
   content: "";
   position: absolute;
   left: 50%;
-  bottom: -10px;
+  bottom: -5px;
   transform: translateX(-50%);
-  width: 200px;
-  height: 46px;
+  width: 150px;
+  height: 16px;
 }
 
 /* 外观页的主题小胶囊按钮 */

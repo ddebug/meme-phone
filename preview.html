@@ -12141,7 +12141,7 @@ function emptyState() {
         chatSchemeId: 'lsch_default',
       },
       /* 副 API：只给总结、写提示词、内置助手用；空着就借当前聊天接口 */
-      aux: { apiId: '' },
+      aux: { apiId: '', features: { summary: '', prompt: '', agent: '' } },
       /* 绘图接口跟聊天的 API 预设完全分开：自己一套引擎 / 地址 / Key / 模型 */
       image: {
         engine: 'novelai',        // novelai 官方 | doubao 火山方舟 | custom 自定义接口
@@ -13537,6 +13537,7 @@ function normalize(raw) {
   merged.settings.aux = {
     ...base.settings.aux,
     ...(raw.settings?.aux && typeof raw.settings.aux === 'object' ? raw.settings.aux : {}),
+    features: { ...base.settings.aux.features, ...(raw.settings?.aux?.features && typeof raw.settings.aux.features === 'object' ? raw.settings.aux.features : {}) },
   };
   if (typeof merged.settings.aux.apiId !== 'string') merged.settings.aux.apiId = '';
   merged.settings.chat.behavior = {
@@ -21786,12 +21787,33 @@ const AGENT_SYSTEM = [
 ].join('\n');
 
 /** 读 settings.aux，缺字段就地补齐（只补内存，落盘由调用方决定）。 */
+/** 用副 API 的三件事：各自可以单独换一套接口，默认都跟「默认副 API」。 */
+const AUX_FEATURES = [
+  { key: 'summary', name: '总结聊天' },
+  { key: 'prompt', name: '写绘图提示词' },
+  { key: 'agent', name: '助手' },
+];
+
+function auxFeatureKey(feature) {
+  const key = String(feature || '').trim();
+  return AUX_FEATURES.some(item => item.key === key) ? key : '';
+}
+
+function auxFeatureName(feature) {
+  const key = auxFeatureKey(feature);
+  return AUX_FEATURES.find(item => item.key === key)?.name || '';
+}
+
 function auxSettings(state) {
-  if (!state || typeof state !== 'object') return { apiId: '' };
+  if (!state || typeof state !== 'object') return { apiId: '', features: {} };
   if (!state.settings || typeof state.settings !== 'object') state.settings = {};
-  if (!state.settings.aux || typeof state.settings.aux !== 'object') state.settings.aux = { apiId: '' };
+  if (!state.settings.aux || typeof state.settings.aux !== 'object') state.settings.aux = { apiId: '', features: {} };
   const aux = state.settings.aux;
   if (typeof aux.apiId !== 'string') aux.apiId = '';
+  if (!aux.features || typeof aux.features !== 'object' || Array.isArray(aux.features)) aux.features = {};
+  AUX_FEATURES.forEach(item => {
+    if (typeof aux.features[item.key] !== 'string') aux.features[item.key] = '';
+  });
   return aux;
 }
 
@@ -21800,31 +21822,48 @@ function apiPresetsOf(state) {
   return Array.isArray(list) ? list.filter(item => item && typeof item === 'object') : [];
 }
 
-/** 选中的副 API；没单独选就借一套外部接口（不主动借酒馆），再没有就返回 null。 */
-function auxPreset(state) {
-  const presets = apiPresetsOf(state);
-  const aux = auxSettings(state);
-  const picked = presets.find(item => item.id === aux.apiId);
-  if (picked) return { preset: picked, source: 'aux' };
+function externalChatFallback(state, presets) {
   const chatId = String(state?.settings?.api?.activeChat || '');
-  const chat = presets.find(item => item.id === chatId && item.engine !== 'tavern')
+  return presets.find(item => item.id === chatId && item.engine !== 'tavern')
     || presets.find(item => item.engine !== 'tavern')
     || null;
+}
+
+/**
+ * 某个功能实际用哪套接口：功能单独指定 → 默认副 API → 一套外部接口兜底。
+ * 酒馆接口只能被显式选中，不主动借。
+ */
+function auxPresetFor(state, feature = '') {
+  const presets = apiPresetsOf(state);
+  const aux = auxSettings(state);
+  const key = auxFeatureKey(feature);
+  const ownId = key ? String(aux.features[key] || '') : '';
+  const own = presets.find(item => item.id === ownId);
+  if (own) return { preset: own, source: 'feature' };
+  const picked = presets.find(item => item.id === aux.apiId);
+  if (picked) return { preset: picked, source: 'aux' };
+  const chat = externalChatFallback(state, presets);
   return { preset: chat, source: chat ? 'chat' : 'none' };
 }
 
-/** 给界面用的一句话状态。 */
-function auxStatus(state) {
-  const { preset, source } = auxPreset(state);
-  if (!preset) return { ready: false, preset: null, text: '还没设副 API：去「接口」挑一套，点「设为副 API」' };
+/** 不指定功能时的默认副 API。 */
+function auxPreset(state) {
+  return auxPresetFor(state, '');
+}
+
+/** 给界面用的一句话状态；带 feature 时按这一项自己的设置算。 */
+function auxStatus(state, feature = '') {
+  const { preset, source } = auxPresetFor(state, feature);
+  if (!preset) return { ready: false, preset: null, source, text: '还没设副 API：去「接口」挑一套，点「设为副 API」' };
   if (preset.engine === 'tavern') {
-    return { ready: true, preset, text: `借酒馆模型${preset.model ? ` · ${preset.model}` : ''} · 总结和写词都用它` };
+    return { ready: true, preset, source, text: `借酒馆模型${preset.model ? ` · ${preset.model}` : ''}` };
   }
   const missing = !String(preset.url || '').trim() ? '还缺接口地址' : (!String(preset.key || '').trim() ? '还缺 Key' : '');
-  const prefix = source === 'aux' ? '副 API' : '没单独设副 API，暂借外部接口';
+  const prefix = source === 'feature' ? `${auxFeatureName(feature)}单独指定` : (source === 'aux' ? '副 API' : '没单独设副 API，暂借外部接口');
   return {
     ready: !missing,
     preset,
+    source,
     text: `${prefix} · ${preset.name || '未命名'}${preset.model ? ` · ${preset.model}` : ''}${missing ? ` · ${missing}` : ''}`,
   };
 }
@@ -22007,8 +22046,12 @@ async function runAgent({
 exports["AUX_TIMEOUT_MS"] = AUX_TIMEOUT_MS;
 exports["AUX_INPUT_LIMIT"] = AUX_INPUT_LIMIT;
 exports["AUX_OUTPUT_LIMIT"] = AUX_OUTPUT_LIMIT;
+exports["AUX_FEATURES"] = AUX_FEATURES;
+exports["auxFeatureKey"] = auxFeatureKey;
+exports["auxFeatureName"] = auxFeatureName;
 exports["auxSettings"] = auxSettings;
 exports["apiPresetsOf"] = apiPresetsOf;
+exports["auxPresetFor"] = auxPresetFor;
 exports["auxPreset"] = auxPreset;
 exports["auxStatus"] = auxStatus;
 exports["auxGenerate"] = auxGenerate;
@@ -22041,6 +22084,7 @@ const { createChatExport, parseChatTransferText, mergeChatHistory, mergeDiaryEnt
 const { avatarHtml, chatAvatarHtml, copyText, esc, shortText, timeText } = __req("meme/shell.js");
 const { isWorldChat, storyDateOf } = __req("meme/world.js");
 const { auxStatus, summarizeChat } = __req("meme/side-api.js");
+const { openAuxPicker } = __req("meme/apps/aux-picker.js");
 const { renderBehaviorBubble, isSystemBehavior, parseBehaviorReply } = __req("meme/behavior.js");
 const {
   applyBehaviorMessage, appointmentByMessage, respondAppointment, completeAppointment,
@@ -23922,7 +23966,7 @@ const threadSettingsApp = {
 
 /* 用副 API 把「到这条为止」的聊天压成一段总结，只展示，不改会话内容 */
 function summarizeUpTo(ctx, chat, contact, message) {
-  const status = auxStatus(ctx.state);
+  const status = auxStatus(ctx.state, 'summary');
   if (!status.ready) {
     ctx.toast(status.text);
     return;
@@ -24412,7 +24456,11 @@ const threadApp = {
           ...(message.text ? [
             { label: '编辑这条', value: 'edit', icon: 'brush', note: message.from === 'me' ? '改的是自己发出去那条' : '只能改自己发的那条' },
             { label: '翻译这条', value: 'translate', icon: 'book', note: message.translation ? '再点一次收起译文' : '按当前模型翻，只翻这一句' },
-            { label: '总结到这条', value: 'summarize', icon: 'book', note: auxStatus(ctx.state).ready ? '副 API 把前面的聊天压成要点' : '先去「接口」里设一套副 API' },
+            { label: '总结到这条', value: 'summarize', icon: 'book', note: (() => {
+              const status = auxStatus(ctx.state, 'summary');
+              return status.ready ? `用「${status.preset?.name || '未命名'}」总结前面的聊天` : '先去「接口」里设一套副 API';
+            })() },
+            { label: '换接口再总结', value: 'summarize-switch', icon: 'refresh', note: `当前：${auxStatus(ctx.state, 'summary').preset?.name || '没配副 API'}` },
           ] : []),
           { label: '收藏这条', value: 'favorite', icon: 'bookmark', note: '存进「收藏」，删了聊天也还在' },
           { label: '转发给…', value: 'forward', icon: 'forward' },
@@ -24428,6 +24476,10 @@ const threadApp = {
           if (value === 'edit') { threadApp.handle(ctx, 'edit-message', { chat: chat.id, msg: message.id }); return; }
           if (value === 'translate') { threadApp.handle(ctx, 'translate-message', { chat: chat.id, msg: message.id }); return; }
           if (value === 'summarize') { summarizeUpTo(ctx, chat, contact, message); return; }
+          if (value === 'summarize-switch') {
+            openAuxPicker(ctx, 'summary', () => summarizeUpTo(ctx, chat, contact, message));
+            return;
+          }
           if (value === 'select') {
             ctx.shell.select = { chatId: chat.id, ids: [message.id] };
             ctx.rerender();
@@ -28048,6 +28100,7 @@ const { esc } = __req("meme/shell.js");
 const { newId } = __req("meme/data.js");
 const { novelaiImage, probeImageApi } = __req("meme/host.js");
 const { auxStatus, writePrompt } = __req("meme/side-api.js");
+const { openAuxPicker } = __req("meme/apps/aux-picker.js");
 
 const SIZES = [
   { key: '832x1216', w: 832, h: 1216, label: '竖版 832×1216' },
@@ -28442,6 +28495,7 @@ const drawApp = {
     const scheme = draw.schemes.find(item => item.id === draw.schemeId) || null;
     const schemeDirty = Boolean(scheme && (scheme.apiId !== image.activeId || scheme.promptId !== preset.id));
     const busy = Boolean(draw.busy);
+    const auxPrompt = auxStatus(ctx.state, 'prompt');
 
     const schemeOptions = draw.schemes.map((item, index) => ({
       value: item.id, label: drawName(item.name, `方案 ${index + 1}`),
@@ -28610,9 +28664,14 @@ const drawApp = {
             : `<span class="mp-draw-desc-empty">写一句中文画面，比如「沈砚坐在便利店门口的台阶上，夜里，侧脸，路灯下抽烟」</span>`}
           ${icon('brush')}
         </button>
-        <button class="mp-api-more-btn" data-act="draw-ai-prompt" type="button" ${writing ? 'disabled' : ''}>
-          ${icon('spark')}<span>${writing ? '副 API 在写…' : '改成 NAI 提示词'}</span>
-        </button>
+        <div style="display:flex;gap:8px;align-items:stretch">
+          <button class="mp-api-more-btn" style="flex:1" data-act="draw-ai-prompt" type="button" ${writing ? 'disabled' : ''}>
+            ${icon('spark')}<span>${writing ? '副 API 在写…' : '改成 NAI 提示词'}</span>
+          </button>
+          <button class="mp-api-more-btn" data-act="draw-ai-api" type="button" title="换一套接口来写提示词">
+            <span>${esc(auxPrompt.preset?.name || '没配副 API')}</span>${icon('chevron')}
+          </button>
+        </div>
 
         <button class="mp-draw-run${busy ? ' is-busy' : ''}" data-act="draw-run" type="button">
           ${icon('spark')}<span>${busy ? '生成中…' : '生成一张'}</span>
@@ -28993,9 +29052,14 @@ const drawApp = {
       return true;
     }
 
+    if (act === 'draw-ai-api') {
+      openAuxPicker(ctx, 'prompt', () => ctx.rerender());
+      return true;
+    }
+
     if (act === 'draw-ai-prompt') {
       if (writing) return true;
-      const status = auxStatus(ctx.state);
+      const status = auxStatus(ctx.state, 'prompt');
       if (!status.ready) { ctx.toast(status.text); return true; }
       if (!String(draw.lastPrompt || '').trim()) { ctx.toast('先写一句中文画面，再让副 API 改写成提示词'); return true; }
       writing = true;
@@ -29285,6 +29349,7 @@ __mods["meme/apps/api.js"] = function(module, exports, __req){
 const { icon } = __req("meme/icons.js");
 const { esc } = __req("meme/shell.js");
 const { auxSettings } = __req("meme/side-api.js");
+const { auxFeatureRowsHtml, auxDefaultRowHtml, openAuxPicker, openAuxDefaultPicker } = __req("meme/apps/aux-picker.js");
 const {
   newId, chatSchemesOf, activeChatScheme, applyChatScheme,
   replyPresetFor, replyPresetsOf,
@@ -30040,6 +30105,19 @@ const apiListApp = {
 
         <div class="mp-api-sec-head">
           <div class="mp-api-sec-copy">
+            <div class="mp-api-sec-title">副 API</div>
+            <div class="mp-api-sec-sub">总结、写提示词、助手默认都走它；每一项都能点开换。</div>
+          </div>
+        </div>
+        <div class="mp-group-box">
+          ${auxDefaultRowHtml(ctx.state)}
+        </div>
+        <div class="mp-group-box" style="margin-top:8px">
+          ${auxFeatureRowsHtml(ctx.state)}
+        </div>
+
+        <div class="mp-api-sec-head">
+          <div class="mp-api-sec-copy">
             <div class="mp-api-sec-title">API 接口</div>
             <div class="mp-api-sec-sub">管理可供聊天方案使用的模型服务。</div>
           </div>
@@ -30363,6 +30441,16 @@ const apiListApp = {
       return true;
     }
 
+    if (act === 'aux-default') {
+      openAuxDefaultPicker(ctx);
+      return true;
+    }
+
+    if (act === 'aux-feature') {
+      openAuxPicker(ctx, String(data.key || ''));
+      return true;
+    }
+
     if (act === 'api-set-aux') {
       const preset = store.presets.find(item => item.id === String(data.id || ''));
       if (!preset) return true;
@@ -30470,6 +30558,136 @@ const apiListApp = {
 exports["clonePreset"] = clonePreset;
 exports["apiListApp"] = apiListApp;
 };
+__mods["meme/apps/aux-picker.js"] = function(module, exports, __req){
+/**
+ * meme-phone · 副 API 选择器
+ *
+ * 三个功能（总结 / 写提示词 / 助手）各自可以指定一套接口，默认都跟「默认副 API」。
+ * 点哪一行就弹这个选择器，选完立刻写存档；调用方可以传 onDone 决定要不要重跑。
+ */
+
+const { icon } = __req("meme/icons.js");
+const { esc } = __req("meme/shell.js");
+const {
+  apiPresetsOf, auxSettings, auxPresetFor, auxStatus,
+  auxFeatureKey, auxFeatureName, AUX_FEATURES,
+} = __req("meme/side-api.js");
+
+const FEATURE_ICONS = { summary: 'book', prompt: 'brush', agent: 'spark' };
+
+/** 这一项现在实际用谁，给界面显示一行字。 */
+function auxPickLabel(state, feature = '') {
+  const { preset, source } = auxPresetFor(state, feature);
+  if (!preset) return '还没配';
+  const name = preset.name || '未命名';
+  if (source === 'feature') return name;
+  if (source === 'aux') return `跟随默认 · ${name}`;
+  return `暂借 · ${name}`;
+}
+
+function presetNote(preset) {
+  if (preset.engine === 'tavern') return '酒馆自己的模型';
+  const bits = [preset.model, preset.url].map(item => String(item || '').trim()).filter(Boolean);
+  return bits.join(' · ') || '外部接口';
+}
+
+function openPicker(ctx, { title, currentId, onPick }) {
+  const presets = apiPresetsOf(ctx.state);
+  const now = String(currentId || '');
+  const mark = id => (now === id ? ' · 当前' : '');
+  const items = [
+    {
+      label: '跟随默认副 API',
+      value: '',
+      icon: 'spark',
+      note: (() => {
+        const { preset } = auxPresetFor(ctx.state, '');
+        return (preset ? `默认：${preset.name || '未命名'}` : '还没设默认副 API') + mark('');
+      })(),
+    },
+    ...presets.map(preset => ({
+      label: preset.name || '未命名',
+      value: preset.id,
+      icon: preset.engine === 'tavern' ? 'chat' : 'code',
+      note: presetNote(preset) + mark(preset.id),
+    })),
+  ];
+  ctx.openSheet({
+    title,
+    items,
+    onPick: value => {
+      onPick(String(value || ''));
+    },
+  });
+}
+
+/** 默认副 API 的选择器。 */
+function openAuxDefaultPicker(ctx, onDone) {
+  const aux = auxSettings(ctx.state);
+  openPicker(ctx, {
+    title: '默认副 API 用哪套？',
+    currentId: aux.apiId,
+    onPick: value => {
+      aux.apiId = value;
+      ctx.save();
+      if (typeof onDone === 'function') onDone(value);
+      else ctx.rerender();
+      ctx.toast(value ? `默认副 API 换成「${auxPickLabel(ctx.state, '')}」` : '默认副 API 已清空，暂借外部接口');
+    },
+  });
+}
+
+/** 单个功能的选择器：总结 / 写提示词 / 助手。 */
+function openAuxPicker(ctx, feature, onDone) {
+  const key = auxFeatureKey(feature);
+  if (!key) return false;
+  const aux = auxSettings(ctx.state);
+  openPicker(ctx, {
+    title: `${auxFeatureName(key)}用哪套接口？`,
+    currentId: aux.features[key],
+    onPick: value => {
+      aux.features[key] = value;
+      ctx.save();
+      if (typeof onDone === 'function') onDone(value);
+      else ctx.rerender();
+      const status = auxStatus(ctx.state, key);
+      ctx.toast(`${auxFeatureName(key)}改用「${status.preset?.name || '未命名'}」`);
+    },
+  });
+  return true;
+}
+
+function auxFeatureRowsHtml(state, act = 'aux-feature') {
+  return AUX_FEATURES.map(item => `
+    <button class="mp-row" data-act="${act}" data-key="${item.key}" type="button">
+      ${icon(FEATURE_ICONS[item.key] || 'spark')}
+      <span class="mp-row-main">
+        <span class="mp-row-name">${esc(item.name)}</span>
+        <span class="mp-row-sub">${esc(auxPickLabel(state, item.key))}</span>
+      </span>
+      ${icon('chevron')}
+    </button>`).join('');
+}
+
+function auxDefaultRowHtml(state) {
+  const { preset } = auxPresetFor(state, '');
+  return `
+    <button class="mp-row" data-act="aux-default" type="button">
+      ${icon('code')}
+      <span class="mp-row-main">
+        <span class="mp-row-name">默认副 API</span>
+        <span class="mp-row-sub">${esc(preset ? (preset.name || '未命名') : '还没设')}</span>
+      </span>
+      ${icon('chevron')}
+    </button>`;
+}
+
+exports["auxPickLabel"] = auxPickLabel;
+exports["openAuxDefaultPicker"] = openAuxDefaultPicker;
+exports["openAuxPicker"] = openAuxPicker;
+exports["auxFeatureRowsHtml"] = auxFeatureRowsHtml;
+exports["auxDefaultRowHtml"] = auxDefaultRowHtml;
+};
 __mods["meme/apps/assistant.js"] = function(module, exports, __req){
 /**
  * meme-phone · 助手
@@ -30482,6 +30700,7 @@ const { icon } = __req("meme/icons.js");
 const { esc } = __req("meme/shell.js");
 const { contactsOf, chatFor, newId } = __req("meme/data.js");
 const { auxStatus, summarizeChat, writePrompt, runAgent } = __req("meme/side-api.js");
+const { openAuxPicker } = __req("meme/apps/aux-picker.js");
 
 let busy = false;
 let lastError = '';
@@ -30533,7 +30752,7 @@ function rowsHtml(state) {
 }
 
 function render(ctx) {
-  const status = auxStatus(ctx.state);
+  const status = auxStatus(ctx.state, 'agent');
   const log = assistantOf(ctx.state);
   const names = contactsOf(ctx.state).map(item => item.name).filter(Boolean).slice(0, 8);
   const head = `
@@ -30557,6 +30776,7 @@ function render(ctx) {
         <button class="mp-api-more-btn" data-act="as-open-api" type="button">去接口${icon('chevron')}</button>
       </div>
       ${names.length ? `<div class="mp-api-field-hint">能总结：${esc(names.join('、'))}</div>` : ''}
+      <button class="mp-api-more-btn" data-act="as-aux" type="button">换接口：${esc(status.preset?.name || '没配副 API')}${icon('chevron')}</button>
     </div>`;
 
   const error = lastError ? `<div class="mp-composer-tip is-error">${esc(lastError)}</div>` : '';
@@ -30594,7 +30814,7 @@ async function send(ctx, text) {
   const ask = String(text || '').trim();
   if (!ask || busy) return;
   const log = assistantOf(ctx.state);
-  const { preset } = auxStatus(ctx.state);
+  const { preset } = auxStatus(ctx.state, 'agent');
   log.messages.push({ id: newId('as'), role: 'user', text: ask.slice(0, 1200), at: Date.now() });
   if (log.messages.length > 80) log.messages = log.messages.slice(-80);
   busy = true;
@@ -30673,6 +30893,10 @@ const assistantApp = {
           ctx.rerender();
         },
       });
+      return true;
+    }
+    if (act === 'as-aux') {
+      openAuxPicker(ctx, 'agent', () => ctx.rerender());
       return true;
     }
     if (act === 'as-open-api') {

@@ -590,7 +590,7 @@ export function emptyState() {
         chatSchemeId: 'lsch_default',
       },
       /* 副 API：只给总结、写提示词、内置助手用；空着就借当前聊天接口 */
-      aux: { apiId: '' },
+      aux: { apiId: '', features: { summary: '', prompt: '', agent: '' } },
       /* 绘图接口跟聊天的 API 预设完全分开：自己一套引擎 / 地址 / Key / 模型 */
       image: {
         engine: 'novelai',        // novelai 官方 | doubao 火山方舟 | custom 自定义接口
@@ -1986,6 +1986,7 @@ export function normalize(raw) {
   merged.settings.aux = {
     ...base.settings.aux,
     ...(raw.settings?.aux && typeof raw.settings.aux === 'object' ? raw.settings.aux : {}),
+    features: { ...base.settings.aux.features, ...(raw.settings?.aux?.features && typeof raw.settings.aux.features === 'object' ? raw.settings.aux.features : {}) },
   };
   if (typeof merged.settings.aux.apiId !== 'string') merged.settings.aux.apiId = '';
   merged.settings.chat.behavior = {

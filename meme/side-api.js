@@ -35,12 +35,33 @@ const AGENT_SYSTEM = [
 ].join('\n');
 
 /** 读 settings.aux，缺字段就地补齐（只补内存，落盘由调用方决定）。 */
+/** 用副 API 的三件事：各自可以单独换一套接口，默认都跟「默认副 API」。 */
+export const AUX_FEATURES = [
+  { key: 'summary', name: '总结聊天' },
+  { key: 'prompt', name: '写绘图提示词' },
+  { key: 'agent', name: '助手' },
+];
+
+export function auxFeatureKey(feature) {
+  const key = String(feature || '').trim();
+  return AUX_FEATURES.some(item => item.key === key) ? key : '';
+}
+
+export function auxFeatureName(feature) {
+  const key = auxFeatureKey(feature);
+  return AUX_FEATURES.find(item => item.key === key)?.name || '';
+}
+
 export function auxSettings(state) {
-  if (!state || typeof state !== 'object') return { apiId: '' };
+  if (!state || typeof state !== 'object') return { apiId: '', features: {} };
   if (!state.settings || typeof state.settings !== 'object') state.settings = {};
-  if (!state.settings.aux || typeof state.settings.aux !== 'object') state.settings.aux = { apiId: '' };
+  if (!state.settings.aux || typeof state.settings.aux !== 'object') state.settings.aux = { apiId: '', features: {} };
   const aux = state.settings.aux;
   if (typeof aux.apiId !== 'string') aux.apiId = '';
+  if (!aux.features || typeof aux.features !== 'object' || Array.isArray(aux.features)) aux.features = {};
+  AUX_FEATURES.forEach(item => {
+    if (typeof aux.features[item.key] !== 'string') aux.features[item.key] = '';
+  });
   return aux;
 }
 
@@ -49,31 +70,48 @@ export function apiPresetsOf(state) {
   return Array.isArray(list) ? list.filter(item => item && typeof item === 'object') : [];
 }
 
-/** 选中的副 API；没单独选就借一套外部接口（不主动借酒馆），再没有就返回 null。 */
-export function auxPreset(state) {
-  const presets = apiPresetsOf(state);
-  const aux = auxSettings(state);
-  const picked = presets.find(item => item.id === aux.apiId);
-  if (picked) return { preset: picked, source: 'aux' };
+function externalChatFallback(state, presets) {
   const chatId = String(state?.settings?.api?.activeChat || '');
-  const chat = presets.find(item => item.id === chatId && item.engine !== 'tavern')
+  return presets.find(item => item.id === chatId && item.engine !== 'tavern')
     || presets.find(item => item.engine !== 'tavern')
     || null;
+}
+
+/**
+ * 某个功能实际用哪套接口：功能单独指定 → 默认副 API → 一套外部接口兜底。
+ * 酒馆接口只能被显式选中，不主动借。
+ */
+export function auxPresetFor(state, feature = '') {
+  const presets = apiPresetsOf(state);
+  const aux = auxSettings(state);
+  const key = auxFeatureKey(feature);
+  const ownId = key ? String(aux.features[key] || '') : '';
+  const own = presets.find(item => item.id === ownId);
+  if (own) return { preset: own, source: 'feature' };
+  const picked = presets.find(item => item.id === aux.apiId);
+  if (picked) return { preset: picked, source: 'aux' };
+  const chat = externalChatFallback(state, presets);
   return { preset: chat, source: chat ? 'chat' : 'none' };
 }
 
-/** 给界面用的一句话状态。 */
-export function auxStatus(state) {
-  const { preset, source } = auxPreset(state);
-  if (!preset) return { ready: false, preset: null, text: '还没设副 API：去「接口」挑一套，点「设为副 API」' };
+/** 不指定功能时的默认副 API。 */
+export function auxPreset(state) {
+  return auxPresetFor(state, '');
+}
+
+/** 给界面用的一句话状态；带 feature 时按这一项自己的设置算。 */
+export function auxStatus(state, feature = '') {
+  const { preset, source } = auxPresetFor(state, feature);
+  if (!preset) return { ready: false, preset: null, source, text: '还没设副 API：去「接口」挑一套，点「设为副 API」' };
   if (preset.engine === 'tavern') {
-    return { ready: true, preset, text: `借酒馆模型${preset.model ? ` · ${preset.model}` : ''} · 总结和写词都用它` };
+    return { ready: true, preset, source, text: `借酒馆模型${preset.model ? ` · ${preset.model}` : ''}` };
   }
   const missing = !String(preset.url || '').trim() ? '还缺接口地址' : (!String(preset.key || '').trim() ? '还缺 Key' : '');
-  const prefix = source === 'aux' ? '副 API' : '没单独设副 API，暂借外部接口';
+  const prefix = source === 'feature' ? `${auxFeatureName(feature)}单独指定` : (source === 'aux' ? '副 API' : '没单独设副 API，暂借外部接口');
   return {
     ready: !missing,
     preset,
+    source,
     text: `${prefix} · ${preset.name || '未命名'}${preset.model ? ` · ${preset.model}` : ''}${missing ? ` · ${missing}` : ''}`,
   };
 }

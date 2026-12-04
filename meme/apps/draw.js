@@ -11,6 +11,7 @@ import { esc } from '../shell.js';
 import { newId } from '../data.js';
 import { novelaiImage, probeImageApi } from '../host.js';
 import { auxStatus, writePrompt } from '../side-api.js';
+import { openAuxPicker } from './aux-picker.js';
 
 const SIZES = [
   { key: '832x1216', w: 832, h: 1216, label: '竖版 832×1216' },
@@ -405,6 +406,7 @@ export const drawApp = {
     const scheme = draw.schemes.find(item => item.id === draw.schemeId) || null;
     const schemeDirty = Boolean(scheme && (scheme.apiId !== image.activeId || scheme.promptId !== preset.id));
     const busy = Boolean(draw.busy);
+    const auxPrompt = auxStatus(ctx.state, 'prompt');
 
     const schemeOptions = draw.schemes.map((item, index) => ({
       value: item.id, label: drawName(item.name, `方案 ${index + 1}`),
@@ -573,9 +575,14 @@ export const drawApp = {
             : `<span class="mp-draw-desc-empty">写一句中文画面，比如「沈砚坐在便利店门口的台阶上，夜里，侧脸，路灯下抽烟」</span>`}
           ${icon('brush')}
         </button>
-        <button class="mp-api-more-btn" data-act="draw-ai-prompt" type="button" ${writing ? 'disabled' : ''}>
-          ${icon('spark')}<span>${writing ? '副 API 在写…' : '改成 NAI 提示词'}</span>
-        </button>
+        <div style="display:flex;gap:8px;align-items:stretch">
+          <button class="mp-api-more-btn" style="flex:1" data-act="draw-ai-prompt" type="button" ${writing ? 'disabled' : ''}>
+            ${icon('spark')}<span>${writing ? '副 API 在写…' : '改成 NAI 提示词'}</span>
+          </button>
+          <button class="mp-api-more-btn" data-act="draw-ai-api" type="button" title="换一套接口来写提示词">
+            <span>${esc(auxPrompt.preset?.name || '没配副 API')}</span>${icon('chevron')}
+          </button>
+        </div>
 
         <button class="mp-draw-run${busy ? ' is-busy' : ''}" data-act="draw-run" type="button">
           ${icon('spark')}<span>${busy ? '生成中…' : '生成一张'}</span>
@@ -956,9 +963,14 @@ export const drawApp = {
       return true;
     }
 
+    if (act === 'draw-ai-api') {
+      openAuxPicker(ctx, 'prompt', () => ctx.rerender());
+      return true;
+    }
+
     if (act === 'draw-ai-prompt') {
       if (writing) return true;
-      const status = auxStatus(ctx.state);
+      const status = auxStatus(ctx.state, 'prompt');
       if (!status.ready) { ctx.toast(status.text); return true; }
       if (!String(draw.lastPrompt || '').trim()) { ctx.toast('先写一句中文画面，再让副 API 改写成提示词'); return true; }
       writing = true;

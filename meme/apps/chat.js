@@ -19,6 +19,7 @@ import { createChatExport, parseChatTransferText, mergeChatHistory, mergeDiaryEn
 import { avatarHtml, chatAvatarHtml, copyText, esc, shortText, timeText } from '../shell.js';
 import { isWorldChat, storyDateOf } from '../world.js';
 import { auxStatus, summarizeChat } from '../side-api.js';
+import { openAuxPicker } from './aux-picker.js';
 import { renderBehaviorBubble, isSystemBehavior, parseBehaviorReply } from '../behavior.js';
 import {
   applyBehaviorMessage, appointmentByMessage, respondAppointment, completeAppointment,
@@ -1900,7 +1901,7 @@ export const threadSettingsApp = {
 
 /* 用副 API 把「到这条为止」的聊天压成一段总结，只展示，不改会话内容 */
 function summarizeUpTo(ctx, chat, contact, message) {
-  const status = auxStatus(ctx.state);
+  const status = auxStatus(ctx.state, 'summary');
   if (!status.ready) {
     ctx.toast(status.text);
     return;
@@ -2390,7 +2391,11 @@ export const threadApp = {
           ...(message.text ? [
             { label: '编辑这条', value: 'edit', icon: 'brush', note: message.from === 'me' ? '改的是自己发出去那条' : '只能改自己发的那条' },
             { label: '翻译这条', value: 'translate', icon: 'book', note: message.translation ? '再点一次收起译文' : '按当前模型翻，只翻这一句' },
-            { label: '总结到这条', value: 'summarize', icon: 'book', note: auxStatus(ctx.state).ready ? '副 API 把前面的聊天压成要点' : '先去「接口」里设一套副 API' },
+            { label: '总结到这条', value: 'summarize', icon: 'book', note: (() => {
+              const status = auxStatus(ctx.state, 'summary');
+              return status.ready ? `用「${status.preset?.name || '未命名'}」总结前面的聊天` : '先去「接口」里设一套副 API';
+            })() },
+            { label: '换接口再总结', value: 'summarize-switch', icon: 'refresh', note: `当前：${auxStatus(ctx.state, 'summary').preset?.name || '没配副 API'}` },
           ] : []),
           { label: '收藏这条', value: 'favorite', icon: 'bookmark', note: '存进「收藏」，删了聊天也还在' },
           { label: '转发给…', value: 'forward', icon: 'forward' },
@@ -2406,6 +2411,10 @@ export const threadApp = {
           if (value === 'edit') { threadApp.handle(ctx, 'edit-message', { chat: chat.id, msg: message.id }); return; }
           if (value === 'translate') { threadApp.handle(ctx, 'translate-message', { chat: chat.id, msg: message.id }); return; }
           if (value === 'summarize') { summarizeUpTo(ctx, chat, contact, message); return; }
+          if (value === 'summarize-switch') {
+            openAuxPicker(ctx, 'summary', () => summarizeUpTo(ctx, chat, contact, message));
+            return;
+          }
           if (value === 'select') {
             ctx.shell.select = { chatId: chat.id, ids: [message.id] };
             ctx.rerender();

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  auxSettings, auxPreset, auxStatus, auxGenerate, transcriptOf,
+  auxSettings, auxPreset, auxPresetFor, auxStatus, auxGenerate, transcriptOf,
   cleanPromptTags, parseAgentAction, summarizeChat, runAgent,
 } from '../meme/side-api.js';
 
@@ -47,6 +47,20 @@ test('指定了副 API 就用那一套，不受聊天接口影响', () => {
   assert.match(auxStatus(state).text, /副 API · 豆包副 API/);
 });
 
+test('单个功能可以单独换一套接口，优先于默认副 API', () => {
+  const state = stateWith('api_aux');
+  state.settings.aux.features = { summary: '', prompt: '', agent: '' };
+  state.settings.aux.features.prompt = 'api_chat';
+  const prompt = auxPresetFor(state, 'prompt');
+  assert.equal(prompt.source, 'feature');
+  assert.equal(prompt.preset.id, 'api_chat');
+  assert.match(auxStatus(state, 'prompt').text, /写绘图提示词单独指定/);
+
+  const agent = auxPresetFor(state, 'agent');
+  assert.equal(agent.source, 'aux');
+  assert.equal(agent.preset.id, 'api_aux');
+});
+
 test('副 API 缺 Key 时状态标出来，但套用酒馆模型仍算就绪', () => {
   const state = stateWith('api_aux');
   state.settings.api.presets[1].key = '';
@@ -59,7 +73,9 @@ test('副 API 缺 Key 时状态标出来，但套用酒馆模型仍算就绪', (
 
 test('auxSettings 缺字段就地补齐', () => {
   const state = { settings: {} };
-  assert.deepEqual(auxSettings(state), { apiId: '' });
+  const aux = auxSettings(state);
+  assert.equal(aux.apiId, '');
+  assert.deepEqual(aux.features, { summary: '', prompt: '', agent: '' });
   state.settings.aux = { apiId: 42 };
   assert.equal(auxSettings(state).apiId, '');
 });

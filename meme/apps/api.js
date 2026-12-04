@@ -6,6 +6,7 @@
 import { icon } from '../icons.js';
 import { esc } from '../shell.js';
 import { auxSettings } from '../side-api.js';
+import { auxFeatureRowsHtml, auxDefaultRowHtml, openAuxPicker, openAuxDefaultPicker } from './aux-picker.js';
 import {
   newId, chatSchemesOf, activeChatScheme, applyChatScheme,
   replyPresetFor, replyPresetsOf,
@@ -761,6 +762,19 @@ export const apiListApp = {
 
         <div class="mp-api-sec-head">
           <div class="mp-api-sec-copy">
+            <div class="mp-api-sec-title">副 API</div>
+            <div class="mp-api-sec-sub">总结、写提示词、助手默认都走它；每一项都能点开换。</div>
+          </div>
+        </div>
+        <div class="mp-group-box">
+          ${auxDefaultRowHtml(ctx.state)}
+        </div>
+        <div class="mp-group-box" style="margin-top:8px">
+          ${auxFeatureRowsHtml(ctx.state)}
+        </div>
+
+        <div class="mp-api-sec-head">
+          <div class="mp-api-sec-copy">
             <div class="mp-api-sec-title">API 接口</div>
             <div class="mp-api-sec-sub">管理可供聊天方案使用的模型服务。</div>
           </div>
@@ -1081,6 +1095,16 @@ export const apiListApp = {
         if (!list) return;
         say(ctx, `连接正常，拉到 ${list.length} 个模型`);
       });
+      return true;
+    }
+
+    if (act === 'aux-default') {
+      openAuxDefaultPicker(ctx);
+      return true;
+    }
+
+    if (act === 'aux-feature') {
+      openAuxPicker(ctx, String(data.key || ''));
       return true;
     }
 

@@ -40,6 +40,7 @@ MODULES = [
     "meme/apps/more.js",
     "meme/apps/draw.js",
     "meme/apps/api.js",
+    "meme/apps/aux-picker.js",
     "meme/apps/assistant.js",
     "meme/apps/user.js",
     "meme/apps/wallet.js",

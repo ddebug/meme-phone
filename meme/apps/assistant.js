@@ -9,6 +9,7 @@ import { icon } from '../icons.js';
 import { esc } from '../shell.js';
 import { contactsOf, chatFor, newId } from '../data.js';
 import { auxStatus, summarizeChat, writePrompt, runAgent } from '../side-api.js';
+import { openAuxPicker } from './aux-picker.js';
 
 let busy = false;
 let lastError = '';
@@ -60,7 +61,7 @@ function rowsHtml(state) {
 }
 
 function render(ctx) {
-  const status = auxStatus(ctx.state);
+  const status = auxStatus(ctx.state, 'agent');
   const log = assistantOf(ctx.state);
   const names = contactsOf(ctx.state).map(item => item.name).filter(Boolean).slice(0, 8);
   const head = `
@@ -84,6 +85,7 @@ function render(ctx) {
         <button class="mp-api-more-btn" data-act="as-open-api" type="button">去接口${icon('chevron')}</button>
       </div>
       ${names.length ? `<div class="mp-api-field-hint">能总结：${esc(names.join('、'))}</div>` : ''}
+      <button class="mp-api-more-btn" data-act="as-aux" type="button">换接口：${esc(status.preset?.name || '没配副 API')}${icon('chevron')}</button>
     </div>`;
 
   const error = lastError ? `<div class="mp-composer-tip is-error">${esc(lastError)}</div>` : '';
@@ -121,7 +123,7 @@ async function send(ctx, text) {
   const ask = String(text || '').trim();
   if (!ask || busy) return;
   const log = assistantOf(ctx.state);
-  const { preset } = auxStatus(ctx.state);
+  const { preset } = auxStatus(ctx.state, 'agent');
   log.messages.push({ id: newId('as'), role: 'user', text: ask.slice(0, 1200), at: Date.now() });
   if (log.messages.length > 80) log.messages = log.messages.slice(-80);
   busy = true;
@@ -200,6 +202,10 @@ export const assistantApp = {
           ctx.rerender();
         },
       });
+      return true;
+    }
+    if (act === 'as-aux') {
+      openAuxPicker(ctx, 'agent', () => ctx.rerender());
       return true;
     }
     if (act === 'as-open-api') {

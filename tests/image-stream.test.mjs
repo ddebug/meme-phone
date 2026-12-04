@@ -73,14 +73,15 @@ test('V5 模型打到 generate-image-stream 端点', async () => {
   assert.match(fetched.url, /\/ai\/generate-image-stream$/);
 });
 
-test('V4 模型也走事件流端点', async () => {
+test('V4.5 模型走 ZIP 端点（与酒馆同款，不带 stream 字段）', async () => {
   let captured = null;
   globalThis.fetch = async (url, options) => { captured = { url, options }; return reply(PNG, 'image/png'); };
   await novelaiImage({
     url: 'https://image.novelai.net', key: 'k', model: 'nai-diffusion-4-5-curated',
     width: 64, height: 64, prompt: 'x',
   });
-  assert.match(captured.url, /\/ai\/generate-image-stream$/);
+  assert.match(captured.url, /\/ai\/generate-image$/);
+  assert.equal('stream' in JSON.parse(captured.options.body).parameters, false);
 });
 
 test('V3 模型走同步 ZIP 端点，且请求体不带 stream 字段', async () => {
@@ -95,13 +96,12 @@ test('V3 模型走同步 ZIP 端点，且请求体不带 stream 字段', async (
   assert.equal('stream' in body.parameters, false);
 });
 
-test('事件流模型请求体带 stream: msgpack', async () => {
+test('V5 请求体带 stream: msgpack，V3/V4 不带', async () => {
   let captured = null;
   globalThis.fetch = async (url, options) => { captured = { url, options }; return reply(PNG, 'image/png'); };
   await novelaiImage({
-    url: 'https://image.novelai.net', key: 'k', model: 'nai-diffusion-4-full',
+    url: 'https://image.novelai.net', key: 'k', model: 'nai-diffusion-5-full',
     width: 64, height: 64, prompt: 'x',
   });
-  const body = JSON.parse(captured.options.body);
-  assert.equal(body.parameters.stream, 'msgpack');
+  assert.equal(JSON.parse(captured.options.body).parameters.stream, 'msgpack');
 });

@@ -14941,6 +14941,7 @@ async function loadHostScript() {
 function __resetHostScriptForTests() {
   hostScript = null;
   hostScriptTried = false;
+  naiTavernNoKey = false;
 }
 
 /**
@@ -15894,7 +15895,83 @@ async function presetCompletion(preset, { prompt, system, messages, signal = nul
 
 const NAI_MAX_ATTEMPTS = 4;
 const NAI_MAX_WAIT_MS = 60_000;
-const NAI_TIMEOUT_MS = 120_000;
+const NAI_TIMEOUT_MS = 90_000;
+
+function isNaiV5Model(model) {
+  return /nai-diffusion-5/i.test(String(model || ''));
+}
+
+/* 酒馆里没存 NovelAI Key 时置真，本次会话不再反复撞 400 */
+let naiTavernNoKey = false;
+
+/**
+ * 借酒馆自己的 /api/novelai/generate-image 出图。
+ * 同源请求、用酒馆里存的 Key、由酒馆服务端发请求，浏览器不直连 NAI。
+ * 不在酒馆里返回 null（调用方走直连）；没存 Key 抛 noKey。
+ */
+async function tavernNaiImage({ model, width, height, steps, scale, sampler, noise, seed, prompt, negative }) {
+  const script = await loadHostScript();
+  const ctx = globalThis.SillyTavern?.getContext?.() || script?.getContext?.() || null;
+  if (!ctx || typeof ctx !== 'object') return null;
+
+  const body = {
+    prompt: String(prompt || ''),
+    negative_prompt: String(negative || ''),
+    model: String(model || 'nai-diffusion-4-curated-preview'),
+    width,
+    height,
+    steps: Number(steps) || 28,
+    scale: Number(scale) || 5,
+    sampler: String(sampler || 'k_dpmpp_2m'),
+    scheduler: String(noise || 'karras'),
+    seed: Number(seed) > 0 ? Number(seed) : Math.floor(Math.random() * 9999999999),
+    sm: false,
+    sm_dyn: false,
+    decrisper: false,
+    variety_boost: true,
+    upscale_ratio: 1,
+  };
+
+  const headers = {
+    ...(ctx.getRequestHeaders?.() || script?.getRequestHeaders?.() || {}),
+    'Content-Type': 'application/json',
+  };
+
+  let res;
+  try {
+    res = await fetch('/api/novelai/generate-image', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+      credentials: 'same-origin',
+      cache: 'no-store',
+    });
+  } catch (error) {
+    const failed = new Error(`酒馆后端没连上：${error.message}`);
+    failed.backend = true;
+    throw failed;
+  }
+
+  if (res.status === 400) {
+    naiTavernNoKey = true;
+    const missing = new Error('酒馆里还没存 NovelAI Key，先去酒馆「API 设置 → NovelAI」填一次');
+    missing.noKey = true;
+    throw missing;
+  }
+  if (!res.ok) {
+    const failed = new Error(`酒馆后端返回 ${res.status}`);
+    failed.backend = true;
+    throw failed;
+  }
+
+  const text = (await res.text()).trim().replace(/^"|"$/g, '');
+  if (!/^[A-Za-z0-9+/=]+$/.test(text) || text.length < 64) {
+    const failed = new Error('酒馆后端没返回图片');
+    failed.backend = true;
+    throw failed;
+  }
+  return { url: `data:image/png;base64,${text}` };
+}
 
 /**
  * NovelAI 出图。
@@ -15920,9 +15997,24 @@ async function novelaiImage({
     return doubaoImage({ base, token, model, width, height, seed, prompt });
   }
 
-  if (!token) throw new Error('先填 NovelAI 的 Key');
+  /* 先走酒馆自己的出图中转：同源、用酒馆里存的 Key、由服务端发请求，
+     手机和电脑都不受浏览器直连被墙的影响。V5 的请求结构酒馆还没支持，走直连。 */
+  let backendError = null;
+  if (!naiTavernNoKey && !isNaiV5Model(model)) {
+    try {
+      const viaHost = await tavernNaiImage({ model, width, height, steps, scale, sampler, noise, seed, prompt, negative });
+      if (viaHost) return viaHost;
+    } catch (error) {
+      backendError = error;
+    }
+  }
 
-  const streamModel = !isNaiZipModel(model);
+  if (!token) {
+    if (backendError) throw backendError;
+    throw new Error('先填 NovelAI 的 Key');
+  }
+
+  const streamModel = isNaiV5Model(model);
   const payload = buildNaiPayload({ model, width, height, steps, scale, sampler, noise, seed, prompt, negative, streamModel });
   const endpoint = naiEndpoint(base, streamModel ? 'generate-image-stream' : 'generate-image');
 
@@ -15945,7 +16037,8 @@ async function novelaiImage({
           timedOut.timeout = true;
           throw timedOut;
         }
-        const wrapped = new Error(`连不上 ${base}：${error.message}`);
+        const hint = backendError ? `（酒馆后端也没通：${backendError.message}）` : '';
+        const wrapped = new Error(`连不上 ${base}：${error.message}${hint}。浏览器直连 NovelAI 需要能出网，常见是被墙或没走代理`);
         wrapped.network = true;
         throw wrapped;
       }
@@ -16477,7 +16570,35 @@ async function probeImageApi({ engine = 'novelai', url = '', key = '', path = ''
   const token = String(key || '').trim();
 
   if (engine === 'novelai') {
-    if (!token) throw new Error('先填 NovelAI Key');
+    /* 酒馆里存了 Key 就让它服务端去验，浏览器不用直连 NAI */
+    const script = await loadHostScript();
+    const hostCtx = globalThis.SillyTavern?.getContext?.() || script?.getContext?.() || null;
+    if (hostCtx && typeof hostCtx === 'object') {
+      try {
+        const headers = { ...(hostCtx.getRequestHeaders?.() || script?.getRequestHeaders?.() || {}), 'Content-Type': 'application/json' };
+        const res = await fetch('/api/novelai/status', { method: 'POST', headers, body: '{}', credentials: 'same-origin', cache: 'no-store' });
+        if (res.ok) {
+          const data = await res.json().catch(() => null);
+          if (data && !data.error) {
+            const tier = naiTierLabel(data);
+            return {
+              ok: Boolean(tier) && tier !== '没有生效的订阅',
+              models: [],
+              text: `酒馆里存的 Key 有效${tier ? ` · ${tier}` : ''} · 出图由酒馆服务端转发`,
+            };
+          }
+          return { ok: false, models: [], text: '酒馆里存的 NovelAI Key 无效，去「API 设置 → NovelAI」换一个' };
+        }
+        if (res.status === 400) {
+          naiTavernNoKey = true;
+          return { ok: false, models: [], text: '酒馆里还没存 NovelAI Key，去「API 设置 → NovelAI」填一次' };
+        }
+      } catch {
+        /* 酒馆后端验不了，继续用插件自己的 Key 直连兜底 */
+      }
+    }
+
+    if (!token) throw new Error('先填 NovelAI Key，或在酒馆「API 设置 → NovelAI」里填一次让后端转发');
     let res;
     try {
       res = await fetch(`${base}/user/subscription`, {
@@ -27973,7 +28094,11 @@ const drawApp = {
           ${icon(ready ? 'spark' : 'help')}
           <span>${ready
             ? `已接「${esc(ep.name)}」${ep.model ? ` · ${esc(ep.model)}` : ''}`
-            : (ep.engine === 'custom' ? '还没填自定义接口地址，现在是演示出图' : `${esc(ep.name)} 的 Key 还没填，现在是演示出图`)}</span>
+            : (ep.engine === 'custom'
+              ? '还没填自定义接口地址，现在是演示出图'
+              : ep.engine === 'novelai'
+                ? '插件这栏没填 Key：会用酒馆里存的那把；酒馆也没存就来这填'
+                : `${esc(ep.name)} 的 Key 还没填，现在是演示出图`)}</span>
           <button class="mp-draw-state-btn" data-act="${ep.engine === 'custom' ? 'draw-url' : 'draw-key'}" type="button">${ep.engine === 'custom' ? '改地址' : '填 Key'}</button>
         </div>
 
@@ -28634,7 +28759,7 @@ async function run(ctx, prompt) {
     let entry = null;
     let failure = '';
     const ep = imageEndpoint(ctx.state);
-    if (endpointReady(ep)) {
+    if (endpointReady(ep) || ep.engine === 'novelai') {
       try {
         const result = await novelaiImage({
           engine: ep.engine,

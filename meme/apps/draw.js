@@ -497,7 +497,11 @@ export const drawApp = {
           ${icon(ready ? 'spark' : 'help')}
           <span>${ready
             ? `已接「${esc(ep.name)}」${ep.model ? ` · ${esc(ep.model)}` : ''}`
-            : (ep.engine === 'custom' ? '还没填自定义接口地址，现在是演示出图' : `${esc(ep.name)} 的 Key 还没填，现在是演示出图`)}</span>
+            : (ep.engine === 'custom'
+              ? '还没填自定义接口地址，现在是演示出图'
+              : ep.engine === 'novelai'
+                ? '插件这栏没填 Key：会用酒馆里存的那把；酒馆也没存就来这填'
+                : `${esc(ep.name)} 的 Key 还没填，现在是演示出图`)}</span>
           <button class="mp-draw-state-btn" data-act="${ep.engine === 'custom' ? 'draw-url' : 'draw-key'}" type="button">${ep.engine === 'custom' ? '改地址' : '填 Key'}</button>
         </div>
 
@@ -1158,7 +1162,7 @@ async function run(ctx, prompt) {
     let entry = null;
     let failure = '';
     const ep = imageEndpoint(ctx.state);
-    if (endpointReady(ep)) {
+    if (endpointReady(ep) || ep.engine === 'novelai') {
       try {
         const result = await novelaiImage({
           engine: ep.engine,

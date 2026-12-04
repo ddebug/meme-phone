@@ -67,7 +67,10 @@ def read_css() -> str:
     for name in css_order():
         with open(os.path.join(CSS_DIR, name), "r", encoding="utf-8") as handle:
             parts.append(handle.read())
-    return "".join(parts).replace('url("../assets/', 'url("assets/')
+    css = "".join(parts)
+    # 段文件在 meme/css/ 下，素材在扩展根的 assets/ 下；预览页在根目录，路径要各自归一
+    css = css.replace('url("../../assets/', 'url("assets/').replace('url("../assets/', 'url("assets/')
+    return css
 
 IMPORT_RE = re.compile(
     r"import\s+(?:\{([^}]*)\}|\*\s+as\s+(\w+)|(\w+))\s+from\s+['\"]([^'\"]+)['\"]\s*;",

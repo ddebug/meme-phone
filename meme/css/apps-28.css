@@ -407,8 +407,19 @@
   .mp-wallet-balance { font-size: calc(30px * var(--font-scale)); }
 }
 
-/* ------------------------------------------------------------ 小游戏合集 */
 
+/* ------------------------------------------------------------ 小游戏合集
+   视觉：晨光粉彩 + 玻璃卡片。棋盘里的宝石是 NAI 生成的糖果质感图，
+   统一 192px 方形、浅底，直接铺满格子，不再用纯色方块。
+   ------------------------------------------------------------ */
+
+
+.mp-gm-hub-head { margin: 2px 2px 14px; }
+.mp-gm-hub-title { margin: 0; font-size: calc(26px * var(--font-scale)); font-weight: 650; letter-spacing: -.03em; }
+.mp-gm-hub-sub { margin: 5px 0 0; font-size: calc(12.5px * var(--font-scale)); color: var(--text-3); }
+
+.mp-gm-card > .mp-i { transform: rotate(-90deg); color: var(--text-3); }
+.mp-gm-ico .mp-i { width: 29px; height: 29px; stroke-width: 2; }
 .mp-gm-menu {
   display: grid;
   gap: 12px;
@@ -416,6 +427,7 @@
 }
 
 .mp-gm-card {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 14px;
@@ -425,28 +437,45 @@
   color: var(--text);
   background: var(--card);
   border: 1px solid var(--line);
-  border-radius: var(--r-m);
-  padding: 16px;
+  border-radius: 20px;
+  padding: 14px 16px;
   box-shadow: var(--shadow-s);
   cursor: pointer;
+  overflow: hidden;
+  transition: transform .12s ease, box-shadow .12s ease;
 }
 
-.mp-gm-card .mp-gm-meta { flex: 1; min-width: 0; }
-.mp-gm-card .mp-gm-name { display: block; font-size: calc(15px * var(--font-scale)); font-weight: 600; }
+.mp-gm-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(120% 130% at 100% 0%, rgba(142, 123, 242, .10), transparent 62%);
+}
+
+.mp-gm-card:active { transform: scale(.985); }
+.mp-gm-card .mp-gm-meta { flex: 1; min-width: 0; position: relative; z-index: 1; }
+.mp-gm-card .mp-gm-name { display: block; font-size: calc(15px * var(--font-scale)); font-weight: 600; letter-spacing: .01em; }
 .mp-gm-card .mp-gm-desc { display: block; margin-top: 3px; font-size: calc(12px * var(--font-scale)); color: var(--text-2); }
-.mp-gm-card .mp-i { color: var(--text-3); }
+.mp-gm-card > .mp-i { color: var(--text-3); position: relative; z-index: 1; }
 
 .mp-gm-ico {
   flex: 0 0 auto;
-  width: 52px;
-  height: 52px;
-  border-radius: 16px;
+  width: 56px;
+  height: 56px;
+  border-radius: 18px;
   display: flex;
   align-items: center;
   justify-content: center;
   color: #fff;
+  background: linear-gradient(150deg, var(--gm-a, #e6dcfb), var(--gm-b, var(--lav)));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .55),
+    inset 0 -6px 12px rgba(90, 70, 150, .12),
+    0 8px 18px rgba(120, 108, 180, .20);
 }
-.mp-gm-ico .mp-i { width: 26px; height: 26px; color: #fff; }
+
+.mp-gm-ico .mp-i { width: 27px; height: 27px; color: #fff; filter: drop-shadow(0 1px 1px rgba(80, 60, 140, .25)); }
 
 .mp-gm-stat-row {
   display: flex;
@@ -459,93 +488,174 @@
   display: inline-flex;
   align-items: baseline;
   gap: 6px;
-  padding: 6px 11px;
-  border-radius: 9px;
-  background: var(--page-2);
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: rgba(142, 123, 242, .10);
   font-size: calc(12px * var(--font-scale));
   color: var(--text-2);
+  white-space: nowrap;
 }
-.mp-gm-pill b { font-size: calc(14px * var(--font-scale)); color: var(--text); }
 
-.mp-gm-stat-row .mp-mini-btn { margin-left: auto; }
+.mp-gm-pill b {
+  font-size: calc(14px * var(--font-scale));
+  color: var(--accent-deep, var(--accent));
+  font-variant-numeric: tabular-nums;
+}
+
+.mp-gm-stat-row .mp-mini-btn { margin-left: auto; border-radius: 999px; }
 .mp-gm-stat-row .mp-mini-btn + .mp-mini-btn { margin-left: 0; }
 
-.mp-gm-tip { margin: 10px 2px 0; font-size: calc(12px * var(--font-scale)); color: var(--text-3); line-height: 1.5; }
-.mp-gm-msg { margin: 10px 2px 0; font-size: calc(13px * var(--font-scale)); color: var(--accent-deep, var(--accent)); font-weight: 600; }
+.mp-gm-tip {
+  margin: 12px 4px 0;
+  font-size: calc(12px * var(--font-scale));
+  color: var(--text-3);
+  line-height: 1.6;
+}
+.mp-gm-note {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, .56);
+  font-size: calc(12px * var(--font-scale));
+  color: var(--text-2);
+  line-height: 1.6;
+}
+.mp-gm-note b {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(142, 123, 242, .12);
+  color: var(--accent-deep, var(--accent));
+  font-size: calc(11px * var(--font-scale));
+  font-weight: 600;
+}
+.mp-gm-msg {
+  margin: 10px 4px 0;
+  font-size: calc(13px * var(--font-scale));
+  color: var(--accent-deep, var(--accent));
+  font-weight: 600;
+}
+
+/* 棋盘共用的玻璃底座；里面的文字用固定墨色，避免夜间主题反白看不见 */
+.mp-gm-board,
+.mp-gm-t2048-board,
+.mp-gm-sd-board {
+  --gm-ink: #322d45;
+  --gm-ink-2: rgba(50, 45, 69, .58);
+  --gm-ink-3: rgba(50, 45, 69, .34);
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 24px;
+  border: 1px solid rgba(255, 255, 255, .65);
+  background: linear-gradient(180deg, rgba(255, 255, 255, .82), rgba(243, 239, 251, .92));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .9),
+    0 12px 28px rgba(120, 108, 180, .16);
+}
 
 /* 消消乐 */
 .mp-gm-board {
   display: grid;
-  gap: 6px;
-  width: 100%;
-  aspect-ratio: 1;
-  background: var(--page-2);
-  border-radius: var(--r-m);
-  padding: 8px;
+  gap: 5px;
+  padding: 10px;
 }
 
 .mp-gm-cell {
   border: 0;
-  border-radius: 10px;
+  padding: 0;
+  border-radius: 13px;
   cursor: pointer;
-  transition: transform .08s ease, outline-color .08s ease;
+  background-color: rgba(255, 255, 255, .55);
+  background-size: cover;
+  background-position: center;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, .55),
+    0 2px 5px rgba(120, 108, 180, .14);
+  transition: transform .1s ease, box-shadow .1s ease, outline-color .1s ease;
 }
-.mp-gm-cell.is-sel { outline: 2px solid var(--accent); transform: scale(1.06); }
+.mp-gm-cell:active { transform: scale(.94); }
+.mp-gm-cell.is-sel {
+  outline: 2.5px solid var(--lav);
+  outline-offset: 1px;
+  transform: translateY(-1px) scale(1.05);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, .8),
+    0 8px 16px rgba(142, 123, 242, .34);
+  z-index: 2;
+}
 
-.mp-gm-c0 { background: #ff6b6b; }
-.mp-gm-c1 { background: #ffa94d; }
-.mp-gm-c2 { background: #ffd43b; }
-.mp-gm-c3 { background: #51cf66; }
-.mp-gm-c4 { background: #4dabf7; }
-.mp-gm-c5 { background: #9775fa; }
+.mp-gm-g0 { background-image: url("../../assets/games/gem-0.png"); }
+.mp-gm-g1 { background-image: url("../../assets/games/gem-1.png"); }
+.mp-gm-g2 { background-image: url("../../assets/games/gem-2.png"); }
+.mp-gm-g3 { background-image: url("../../assets/games/gem-3.png"); }
+.mp-gm-g4 { background-image: url("../../assets/games/gem-4.png"); }
+.mp-gm-g5 { background-image: url("../../assets/games/gem-5.png"); }
 
 /* 2048 */
 .mp-gm-t2048-board {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 8px;
-  width: 100%;
-  aspect-ratio: 1;
-  background: var(--page-2);
-  border-radius: var(--r-m);
-  padding: 8px;
+  padding: 10px;
 }
 
 .mp-gm-t2048 {
-  border-radius: 10px;
+  border-radius: 14px;
   display: flex;
   align-items: center;
   justify-content: center;
   font-weight: 700;
-  font-size: calc(17px * var(--font-scale));
-  background: var(--line-soft);
-  color: var(--text-3);
+  font-size: calc(20px * var(--font-scale));
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.02em;
+  background: rgba(255, 255, 255, .46);
+  color: var(--gm-ink-3);
+  box-shadow: inset 0 0 0 1px rgba(50, 45, 69, .05);
 }
 
-.mp-gm-t2048.v2 { background: #eee4da; color: #776e65; }
-.mp-gm-t2048.v4 { background: #ede0c8; color: #776e65; }
-.mp-gm-t2048.v8 { background: #f2b179; color: #fff; }
-.mp-gm-t2048.v16 { background: #f59563; color: #fff; }
-.mp-gm-t2048.v32 { background: #f67c5f; color: #fff; }
-.mp-gm-t2048.v64 { background: #f65e3b; color: #fff; }
-.mp-gm-t2048.v128 { background: #edcf72; color: #fff; }
-.mp-gm-t2048.v256 { background: #edcc61; color: #fff; }
-.mp-gm-t2048.v512 { background: #edc850; color: #fff; }
-.mp-gm-t2048.v1024 { background: #edc53f; color: #fff; font-size: calc(14px * var(--font-scale)); }
-.mp-gm-t2048.v2048 { background: #edc22e; color: #fff; font-size: calc(14px * var(--font-scale)); }
-.mp-gm-t2048.big { background: #3c3a32; color: #fff; font-size: calc(14px * var(--font-scale)); }
+.mp-gm-t2048.v2,
+.mp-gm-t2048.v4 {
+  background: linear-gradient(160deg, #ece2ff, #d9c9fb);
+  color: #352e52;
+  box-shadow: inset 0 1px 0 #fff, 0 3px 8px rgba(120, 108, 180, .16);
+}
+.mp-gm-t2048.v8 { background: linear-gradient(160deg, #d8ccfb, #c0aef6); color: #fff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5), 0 3px 8px rgba(142, 123, 242, .26); }
+.mp-gm-t2048.v16 { background: linear-gradient(160deg, #c3aef6, #9f86ef); color: #fff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5), 0 3px 9px rgba(142, 123, 242, .30); }
+.mp-gm-t2048.v32 { background: linear-gradient(160deg, #f7c4dc, #f2a0c2); color: #fff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5), 0 3px 9px rgba(242, 160, 194, .34); }
+.mp-gm-t2048.v64 { background: linear-gradient(160deg, #f4aacb, #e981ad); color: #fff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .45), 0 3px 10px rgba(233, 129, 173, .34); }
+.mp-gm-t2048.v128 { background: linear-gradient(160deg, #fbd9a9, #f5c27a); color: #5c4322; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .55), 0 3px 10px rgba(245, 194, 122, .38); }
+.mp-gm-t2048.v256 { background: linear-gradient(160deg, #f8c98c, #efad55); color: #5a3f1c; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5), 0 4px 11px rgba(239, 173, 85, .40); }
+.mp-gm-t2048.v512 { background: linear-gradient(160deg, #a7e6d4, #7fd2bc); color: #23554a; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5), 0 4px 11px rgba(127, 210, 188, .40); }
+.mp-gm-t2048.v1024 { background: linear-gradient(160deg, #8cdcc6, #5cc4ab); color: #143f36; font-size: calc(15px * var(--font-scale)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .45), 0 5px 13px rgba(92, 196, 171, .42); }
+.mp-gm-t2048.v2048 {
+  background: linear-gradient(160deg, #a99bf7, #8e7bf2);
+  color: #fff;
+  font-size: calc(15px * var(--font-scale));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .55),
+    0 0 0 2px rgba(255, 255, 255, .55),
+    0 6px 16px rgba(142, 123, 242, .48);
+}
+.mp-gm-t2048.big { background: linear-gradient(160deg, #4a4460, #322d45); color: #fff; font-size: calc(14px * var(--font-scale)); }
 
-.mp-gm-dir {
-  display: flex;
+/* 2048 方向盘：十字布局，中间放当前目标 */
+.mp-gm-dpad {
+  display: grid;
+  grid-template-columns: repeat(3, 52px);
+  grid-template-rows: repeat(3, 52px);
   justify-content: center;
-  gap: 12px;
-  margin-top: 14px;
+  gap: 8px;
+  margin-top: 16px;
 }
 
 .mp-gm-dir-btn {
-  width: 46px;
-  height: 46px;
-  border-radius: 12px;
+  width: 52px;
+  height: 52px;
+  border-radius: 18px;
   border: 1px solid var(--line);
   background: var(--card);
   color: var(--text);
@@ -553,66 +663,134 @@
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .6), 0 4px 10px rgba(120, 108, 180, .12);
+  transition: transform .1s ease, box-shadow .1s ease;
 }
-.mp-gm-dir-btn .mp-i { width: 20px; height: 20px; }
-.mp-gm-dir-btn[data-dir="up"] .mp-i { transform: rotate(-90deg); }
-.mp-gm-dir-btn[data-dir="down"] .mp-i { transform: rotate(90deg); }
+.mp-gm-dir-btn:active {
+  transform: scale(.94);
+  box-shadow: inset 0 2px 6px rgba(120, 108, 180, .18);
+}
+.mp-gm-dir-btn .mp-i { width: 21px; height: 21px; }
+
+.mp-gm-up { grid-area: 1 / 2; }
+.mp-gm-up .mp-i { transform: rotate(180deg); }
+.mp-gm-left { grid-area: 2 / 1; }
+.mp-gm-left .mp-i { transform: rotate(90deg); }
+.mp-gm-right { grid-area: 2 / 3; }
+.mp-gm-right .mp-i { transform: rotate(-90deg); }
+.mp-gm-down { grid-area: 3 / 2; }
+
+.mp-gm-dir-core {
+  grid-area: 2 / 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  font-size: calc(12px * var(--font-scale));
+  font-weight: 700;
+  letter-spacing: .02em;
+  color: var(--text-3);
+  background: rgba(142, 123, 242, .09);
+}
 
 /* 数独 */
 .mp-gm-sd-board {
   display: grid;
   grid-template-columns: repeat(9, 1fr);
-  gap: 3px;
-  width: 100%;
-  aspect-ratio: 1;
-  background: var(--page-2);
-  border-radius: var(--r-m);
-  padding: 6px;
+  grid-template-rows: repeat(9, 1fr);
+  gap: 0;
+  padding: 8px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .62), rgba(250, 247, 253, .74)),
+    url("../../assets/games/paper.jpg") center / cover;
+  overflow: hidden;
 }
 
 .mp-gm-sd {
   border: 0;
-  border-radius: 6px;
-  background: var(--card);
+  border-right: 1px solid rgba(50, 45, 69, .10);
+  border-bottom: 1px solid rgba(50, 45, 69, .10);
+  border-radius: 0;
+  background: transparent;
   font: inherit;
   font-weight: 600;
-  font-size: calc(14px * var(--font-scale));
-  color: var(--text);
+  font-size: calc(15px * var(--font-scale));
+  font-variant-numeric: tabular-nums;
+  color: var(--gm-ink);
   cursor: pointer;
   padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background .1s ease, color .1s ease;
 }
-.mp-gm-sd.is-given { color: var(--text); font-weight: 700; }
-.mp-gm-sd.is-user { color: var(--accent); }
-.mp-gm-sd.is-err { color: #e25555; background: rgba(226, 85, 85, .12); }
-.mp-gm-sd.is-sel { background: rgba(142, 123, 242, .16); }
-.mp-gm-sd.bd-r { border-right: 1.5px solid var(--line); }
-.mp-gm-sd.bd-b { border-bottom: 1.5px solid var(--line); }
+
+.mp-gm-sd:nth-child(9n) { border-right: 0; }
+.mp-gm-sd:nth-child(n+73) { border-bottom: 0; }
+
+.mp-gm-sd.is-given { color: var(--gm-ink); font-weight: 700; }
+.mp-gm-sd.is-user { color: #6a55d8; font-weight: 600; }
+.mp-gm-sd.is-err { color: #d24545; background: rgba(226, 85, 85, .14); }
+.mp-gm-sd.is-sel { background: rgba(142, 123, 242, .18); box-shadow: inset 0 0 0 1.5px rgba(142, 123, 242, .55); }
+.mp-gm-sd.is-sel.is-err { box-shadow: inset 0 0 0 1.5px rgba(210, 69, 69, .55); }
+
+/* 三宫格粗分隔线 */
+.mp-gm-sd.bd-r { border-right: 2px solid rgba(50, 45, 69, .28); }
+.mp-gm-sd.bd-b { border-bottom: 2px solid rgba(50, 45, 69, .28); }
 
 .mp-gm-key-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  display: grid;
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  gap: 5px;
   margin-top: 12px;
 }
 
 .mp-gm-key {
-  flex: 1 1 17%;
+  height: 46px;
   min-width: 0;
-  height: 42px;
-  border-radius: 10px;
+  border-radius: 13px;
   border: 1px solid var(--line);
   background: var(--card);
   color: var(--text);
   font: inherit;
-  font-size: calc(16px * var(--font-scale));
+  font-size: calc(17px * var(--font-scale));
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
   cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .55), 0 3px 8px rgba(120, 108, 180, .10);
+  transition: transform .1s ease, background .1s ease;
 }
-.mp-gm-key.is-erase { flex: 1 1 100%; color: var(--text-2); }
+.mp-gm-key:active { transform: scale(.94); background: rgba(142, 123, 242, .16); }
 
+.mp-gm-key.is-erase {
+  grid-column: 1 / -1;
+  height: 38px;
+  margin-top: 2px;
+  font-size: calc(13px * var(--font-scale));
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+/* 小屏：格子更紧，方向盘略小 */
+@media (max-width: 360px) {
+  .mp-gm-board { gap: 4px; padding: 8px; border-radius: 20px; }
+  .mp-gm-cell { border-radius: 11px; }
+  .mp-gm-t2048-board { gap: 6px; padding: 8px; }
+  .mp-gm-t2048 { border-radius: 12px; font-size: calc(16px * var(--font-scale)); }
+  .mp-gm-dpad { grid-template-columns: repeat(3, 46px); grid-template-rows: repeat(3, 46px); gap: 7px; }
+  .mp-gm-dir-btn { width: 46px; height: 46px; border-radius: 15px; }
+  .mp-gm-key { height: 42px; border-radius: 11px; }
+}
+
+/* 像素皮肤：直角收边 */
 .mp-root[data-mp-art="pixel"] .mp-gm-card,
+.mp-root[data-mp-art="pixel"] .mp-gm-ico,
 .mp-root[data-mp-art="pixel"] .mp-gm-cell,
+.mp-root[data-mp-art="pixel"] .mp-gm-board,
+.mp-root[data-mp-art="pixel"] .mp-gm-t2048-board,
 .mp-root[data-mp-art="pixel"] .mp-gm-t2048,
-.mp-root[data-mp-art="pixel"] .mp-gm-sd,
+.mp-root[data-mp-art="pixel"] .mp-gm-sd-board,
 .mp-root[data-mp-art="pixel"] .mp-gm-key,
-.mp-root[data-mp-art="pixel"] .mp-gm-dir-btn { border-radius: 3px; }
+.mp-root[data-mp-art="pixel"] .mp-gm-dir-btn { border-radius: 4px; }
+.mp-root[data-mp-art="pixel"] .mp-gm-dir-core { border-radius: 4px; }
+

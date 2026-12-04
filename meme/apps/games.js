@@ -141,8 +141,8 @@ function matchRender(ctx) {
       const v = m.board[r][c];
       const sel = m.selected && m.selected.r === r && m.selected.c === c;
       cells.push(`
-        <button class="mp-gm-cell mp-gm-c${v}${sel ? ' is-sel' : ''}"
-          data-act="gm-pick" data-r="${r}" data-c="${c}" type="button" aria-label="方块 ${r + 1}-${c + 1}"></button>`);
+        <button class="mp-gm-cell mp-gm-g${v}${sel ? ' is-sel' : ''}"
+          data-act="gm-pick" data-r="${r}" data-c="${c}" type="button" aria-label="宝石 ${r + 1}-${c + 1}"></button>`);
     }
   }
   return `
@@ -157,7 +157,8 @@ function matchRender(ctx) {
         <button class="mp-mini-btn" data-act="gm-match-reset" type="button">重开</button>
       </div>
       <div class="mp-gm-board" style="grid-template-columns:repeat(${MATCH_COLS},1fr)">${cells.join('')}</div>
-      <p class="mp-gm-tip">点选一个方块，再点相邻方块交换；三连及以上即可消除。</p>
+      <p class="mp-gm-tip">点选一颗宝石，再点相邻宝石交换；三连及以上即可消除。</p>
+      <div class="mp-gm-note"><b>计分</b>每消除一颗宝石 10 分，连锁继续累加；无效交换不扣分。</div>
     </div>`;
 }
 
@@ -283,11 +284,12 @@ function t2048Render(ctx) {
       </div>
       <div class="mp-gm-t2048-board">${tiles.join('')}</div>
       ${msg ? `<p class="mp-gm-msg">${esc(msg)}</p>` : ''}
-      <div class="mp-gm-dir">
-        <button class="mp-gm-dir-btn" data-act="gm-2048-move" data-dir="up" type="button" aria-label="上">${icon('next')}</button>
-        <button class="mp-gm-dir-btn" data-act="gm-2048-move" data-dir="left" type="button" aria-label="左">${icon('reply')}</button>
-        <button class="mp-gm-dir-btn" data-act="gm-2048-move" data-dir="down" type="button" aria-label="下">${icon('next')}</button>
-        <button class="mp-gm-dir-btn" data-act="gm-2048-move" data-dir="right" type="button" aria-label="右">${icon('forward')}</button>
+      <div class="mp-gm-dpad">
+        <button class="mp-gm-dir-btn mp-gm-up" data-act="gm-2048-move" data-dir="up" type="button" aria-label="上">${icon('chevron')}</button>
+        <button class="mp-gm-dir-btn mp-gm-left" data-act="gm-2048-move" data-dir="left" type="button" aria-label="左">${icon('chevron')}</button>
+        <span class="mp-gm-dir-core" aria-hidden="true">2048</span>
+        <button class="mp-gm-dir-btn mp-gm-right" data-act="gm-2048-move" data-dir="right" type="button" aria-label="右">${icon('chevron')}</button>
+        <button class="mp-gm-dir-btn mp-gm-down" data-act="gm-2048-move" data-dir="down" type="button" aria-label="下">${icon('chevron')}</button>
       </div>
       <p class="mp-gm-tip">点方向按钮合并相同数字，凑出 2048。</p>
     </div>`;
@@ -478,15 +480,15 @@ function sdHandle(ctx, act, data) {
 /* ============================================================ 中心菜单 */
 
 const GAMES = [
-  { key: 'match', name: '消消乐', desc: '交换相邻方块，三连消除连锁计分', icon: 'smile', tint: ['#fbd0c4', '#f39f92'] },
-  { key: '2048', name: '2048', desc: '合并相同数字，凑出 2048', icon: 'plan', tint: ['#fdf0dc', '#f5c27a'] },
-  { key: 'sudoku', name: '数独', desc: '填满 9×9，行列宫不重复', icon: 'book', tint: ['#c9e2f5', '#8fb9f2'] },
+  { key: 'match', name: '消消乐', desc: '交换相邻宝石，三连消除连锁计分', icon: 'smile', tint: ['#f7b6a8', '#ef8f80'] },
+  { key: '2048', name: '2048', desc: '合并相同数字，凑出 2048', icon: 'plan', tint: ['#f8cf92', '#e9b25a'] },
+  { key: 'sudoku', name: '数独', desc: '填满 9×9，行列宫不重复', icon: 'book', tint: ['#b6cdf3', '#7fa8ea'] },
 ];
 
 function hubRender(ctx) {
   const cards = GAMES.map(game => `
-    <button class="mp-gm-card" data-act="gm-open" data-app="${game.key}" type="button">
-      <span class="mp-gm-ico" style="background:linear-gradient(150deg,${game.tint[0]},${game.tint[1]})">${icon(game.icon)}</span>
+    <button class="mp-gm-card" data-act="gm-open" data-app="${game.key}" type="button" style="--gm-a:${game.tint[0]};--gm-b:${game.tint[1]}">
+      <span class="mp-gm-ico">${icon(game.icon)}</span>
       <span class="mp-gm-meta">
         <span class="mp-gm-name">${esc(game.name)}</span>
         <span class="mp-gm-desc">${esc(game.desc)}</span>
@@ -499,6 +501,10 @@ function hubRender(ctx) {
       <span style="flex:1"></span>
     </div>
     <div class="mp-page-body">
+      <div class="mp-gm-hub-head">
+        <h2 class="mp-gm-hub-title">游戏中心</h2>
+        <p class="mp-gm-hub-sub">三款小游戏，随手开一局</p>
+      </div>
       <div class="mp-gm-menu">${cards}</div>
     </div>`;
 }

@@ -28,6 +28,17 @@ test('没指定副 API 时借当前聊天接口', () => {
   assert.equal(preset.id, 'api_chat');
 });
 
+test('只有酒馆接口时不自动借酒馆当副 API', () => {
+  const state = stateWith('');
+  state.settings.api.presets = [{ id: 'api_tavern', name: '酒馆 API', engine: 'tavern', url: '', key: '', model: '' }];
+  state.settings.api.activeChat = 'api_tavern';
+  const { preset, source } = auxPreset(state);
+  assert.equal(preset, null);
+  assert.equal(source, 'none');
+  assert.equal(auxStatus(state).ready, false);
+  assert.match(auxStatus(state).text, /设为副 API/);
+});
+
 test('指定了副 API 就用那一套，不受聊天接口影响', () => {
   const state = stateWith('api_aux');
   const { preset, source } = auxPreset(state);

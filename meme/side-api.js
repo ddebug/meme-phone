@@ -49,26 +49,28 @@ export function apiPresetsOf(state) {
   return Array.isArray(list) ? list.filter(item => item && typeof item === 'object') : [];
 }
 
-/** 选中的副 API；没单独选就退回当前聊天接口，再没有就返回 null。 */
+/** 选中的副 API；没单独选就借一套外部接口（不主动借酒馆），再没有就返回 null。 */
 export function auxPreset(state) {
   const presets = apiPresetsOf(state);
   const aux = auxSettings(state);
   const picked = presets.find(item => item.id === aux.apiId);
   if (picked) return { preset: picked, source: 'aux' };
   const chatId = String(state?.settings?.api?.activeChat || '');
-  const chat = presets.find(item => item.id === chatId) || presets[0] || null;
+  const chat = presets.find(item => item.id === chatId && item.engine !== 'tavern')
+    || presets.find(item => item.engine !== 'tavern')
+    || null;
   return { preset: chat, source: chat ? 'chat' : 'none' };
 }
 
 /** 给界面用的一句话状态。 */
 export function auxStatus(state) {
   const { preset, source } = auxPreset(state);
-  if (!preset) return { ready: false, preset: null, text: '还没有可用的接口，去「接口」里建一套' };
+  if (!preset) return { ready: false, preset: null, text: '还没设副 API：去「接口」挑一套，点「设为副 API」' };
   if (preset.engine === 'tavern') {
     return { ready: true, preset, text: `借酒馆模型${preset.model ? ` · ${preset.model}` : ''} · 总结和写词都用它` };
   }
   const missing = !String(preset.url || '').trim() ? '还缺接口地址' : (!String(preset.key || '').trim() ? '还缺 Key' : '');
-  const prefix = source === 'aux' ? '副 API' : '没单独设副 API，暂借聊天接口';
+  const prefix = source === 'aux' ? '副 API' : '没单独设副 API，暂借外部接口';
   return {
     ready: !missing,
     preset,

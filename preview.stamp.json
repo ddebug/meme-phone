@@ -67,7 +67,7 @@
     "meme/reply-context.js": "68d84512fac218bd43f32c06609128dd4dce6a60ada0592a5373a294b002a779",
     "meme/room.js": "baaae4251e913a52ec3d411405e81e3d509b9953b9a20f31b1cc7724ae7e6dfe",
     "meme/shell.js": "ed663ea447bdca36516fba1e6a963f3d5c2289a2d19ea66b056e001d7a32604b",
-    "meme/side-api.js": "51cf660879e1baeee23ee2140eb424f374e287bd6ef44d96007c645ee7268b47",
+    "meme/side-api.js": "20cdeaafdcc63dabf1135a1a42a3c55dc2bee417f8d890274be6d55d7f3300d7",
     "meme/store.js": "8b89793e3191ee6974c87d381e4975badb439093a43bf7701288944f9f79ffde",
     "meme/theme-data.js": "d37c1bdb3fbcfb95ce4aa148020d93eadc9746b2c19befdaeade632fea2a8b60",
     "meme/world.js": "c4819e25be5c0810e5c263d8a4bed2975ea35288bf8d74894cb14eb4751975b0"

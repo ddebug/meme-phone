@@ -8,6 +8,7 @@ import { esc } from '../shell.js';
 import { proactivePromptFor, normalizeProactivePrompt } from '../data.js';
 import { PROACTIVE_PROMPT_MAX_LENGTH } from '../preset-defaults.js';
 import { openParallelRoom } from '../room.js';
+import { auxStatus } from '../side-api.js';
 
 function downloadBackup(ctx, includeKeys) {
   try {
@@ -144,6 +145,7 @@ export const settingsApp = {
           <div class="mp-group-box">
             ${row(ctx, { iconName: 'code', title: '酒馆连接', value: apiReady ? '已连接' : '未连接', act: 'set-host-status' })}
             ${row(ctx, { iconName: 'code', title: '聊天接口与预设', act: 'set-open', app: 'api' })}
+            ${row(ctx, { iconName: 'spark', title: '副 API（总结 / 写词 / 助手）', value: auxStatus(state).ready ? '就绪' : '未配好', act: 'set-open', app: 'api' })}
           </div>
         </div>
 

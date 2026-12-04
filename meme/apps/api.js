@@ -5,6 +5,7 @@
 
 import { icon } from '../icons.js';
 import { esc } from '../shell.js';
+import { auxSettings } from '../side-api.js';
 import {
   newId, chatSchemesOf, activeChatScheme, applyChatScheme,
   replyPresetFor, replyPresetsOf,
@@ -464,8 +465,8 @@ function modelPickerHtml(preset, draft) {
       <div class="mp-select-wrap mp-api-mini-select"><select data-act="api-model-select" data-id="${preset.id}" aria-label="从拉取到的模型里选">
         ${modelOptions}
       </select>${icon('chevron')}</div>
-      <input class="mp-api-input" data-api-field="model" type="text" value="${esc(draft.model || '')}" placeholder="也可以手填模型名" spellcheck="false">
-    </div>` : `<input class="mp-api-input" data-api-field="model" type="text" value="${esc(draft.model || '')}" placeholder="gpt-4o-mini" spellcheck="false">`;
+      <input class="mp-api-input" data-api-field="model" type="text" value="${esc(draft.model || '')}" placeholder="模型名，火山方舟填 ep-…" spellcheck="false">
+    </div>` : `<input class="mp-api-input" data-api-field="model" type="text" value="${esc(draft.model || '')}" placeholder="模型名，火山方舟填 ep-…" spellcheck="false">`;
 }
 
 function presetDetail(ctx, store, preset) {
@@ -515,7 +516,7 @@ function presetDetail(ctx, store, preset) {
             <span>API Base URL</span>
             <input class="mp-api-input" data-api-field="url" type="text" value="${esc(draft.url || '')}" placeholder="https://api.example.com/v1" spellcheck="false">
           </label>
-          <div class="mp-api-field-hint" style="grid-column:1/-1">只填到 /v1，聊天接口路径会自动接上，不用手填 /chat/completions。</div>
+          <div class="mp-api-field-hint" style="grid-column:1/-1">填到版本根：OpenAI 兼容填 /v1，火山方舟填 /api/v3，聊天路径会自动接上。</div>
           <div class="mp-api-field" style="grid-column:1/-1">
             <span>API Key</span>
             <div class="mp-api-key">
@@ -548,6 +549,7 @@ function presetDetail(ctx, store, preset) {
       ${tavern ? '' : `
       <button class="mp-api-test" data-act="api-test" data-id="${preset.id}" type="button">${icon('refresh')}<span>测试连接 · 拉取模型</span></button>
       <div class="mp-api-more">
+        <button class="mp-api-more-btn" data-act="api-set-aux" data-id="${preset.id}" type="button">${auxSettings(ctx.state).apiId === preset.id ? '取消副 API' : '设为副 API'}</button>
         <button class="mp-api-more-btn" data-act="api-clone" data-id="${preset.id}" type="button">复制接口</button>
         <button class="mp-api-more-btn is-danger" data-act="api-del" data-id="${preset.id}" type="button">${icon('trash')}<span>删除接口</span></button>
       </div>`}
@@ -679,6 +681,7 @@ export const apiListApp = {
     const rows = store.presets.map(preset => {
       const draft = draftFor(preset);
       const active = preset.id === store.activeChat;
+      const isAux = preset.id === auxSettings(ctx.state).apiId;
       const changed = draftChanged(preset);
       const open = preset.id === expandedId;
       const dot = presetDot(preset);
@@ -691,7 +694,7 @@ export const apiListApp = {
           <button class="mp-row mp-api-row${open ? ' is-open' : ''}" data-act="api-toggle" data-id="${preset.id}" type="button" aria-expanded="${open}">
             ${icon('code')}
             <span class="mp-row-main">
-              <span class="mp-row-name">${esc(draft.name || '未命名')}${active ? '<span class="mp-api-chip">当前</span>' : ''}${changed ? '<span class="mp-api-chip is-draft">未保存</span>' : ''}</span>
+              <span class="mp-row-name">${esc(draft.name || '未命名')}${active ? '<span class="mp-api-chip">当前</span>' : ''}${isAux ? '<span class="mp-api-chip">副 API</span>' : ''}${changed ? '<span class="mp-api-chip is-draft">未保存</span>' : ''}</span>
               <span class="mp-row-sub">${esc(sub)}</span>
             </span>
             <span class="mp-api-row-side">
@@ -766,6 +769,7 @@ export const apiListApp = {
         </div>
         <div class="mp-api-list">${rows}</div>
         <button class="mp-api-import" data-act="api-import-tavern" type="button">从酒馆导入当前接口</button>
+        <button class="mp-api-import" data-act="api-new-doubao" type="button">新建豆包（火山方舟）接口</button>
 
         <div class="mp-api-sec-head">
           <div class="mp-api-sec-copy">
@@ -1080,6 +1084,17 @@ export const apiListApp = {
       return true;
     }
 
+    if (act === 'api-set-aux') {
+      const preset = store.presets.find(item => item.id === String(data.id || ''));
+      if (!preset) return true;
+      const aux = auxSettings(ctx.state);
+      aux.apiId = aux.apiId === preset.id ? '' : preset.id;
+      ctx.save();
+      redraw(ctx);
+      say(ctx, aux.apiId ? `「${preset.name || '未命名'}」设为副 API：总结、写提示词、助手都用它` : '不再单独指定副 API，暂借当前聊天接口');
+      return true;
+    }
+
     if (act === 'api-clone') {
       const source = store.presets.find(item => item.id === String(data.id || '')) || store.presets[0];
       if (!source) return true;
@@ -1121,6 +1136,28 @@ export const apiListApp = {
 
     if (act === 'api-import-tavern') {
       importTavernPreset(ctx, store);
+      return true;
+    }
+
+    if (act === 'api-new-doubao') {
+      /* 豆包走火山方舟的 OpenAI 兼容接口：地址填到 /api/v3，Key 用 ARK_API_KEY，模型填推理接入点或模型名 */
+      const preset = {
+        id: newId('api'),
+        name: '豆包（火山方舟）',
+        engine: 'openai',
+        url: 'https://ark.cn-beijing.volces.com/api/v3',
+        path: '',
+        model: '',
+        key: '',
+        temp: 0.7,
+      };
+      store.presets.push(preset);
+      expandedId = preset.id;
+      schemeEdit = null;
+      apiDelete = null;
+      ctx.save();
+      redraw(ctx);
+      say(ctx, '建好豆包接口了，填 ARK Key 和推理接入点，再「设为副 API」');
       return true;
     }
 

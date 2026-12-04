@@ -27,6 +27,17 @@ test('带额外路径的代理保留自身前缀', () => {
   assert.equal(chatCompletionsRoot('https://host/api', '/v1/chat/completions'), 'https://host/api/v1');
 });
 
+test('火山方舟的 /api/v3 不再叠 /v1', () => {
+  assert.equal(
+    chatCompletionsRoot('https://ark.cn-beijing.volces.com/api/v3', ''),
+    'https://ark.cn-beijing.volces.com/api/v3',
+  );
+  assert.equal(
+    chatCompletionsRoot('https://ark.cn-beijing.volces.com/api/v3/chat/completions', '/v1/chat/completions'),
+    'https://ark.cn-beijing.volces.com/api/v3',
+  );
+});
+
 test('拉模型状态检查同样把 custom_url 收到 /v1', async () => {
   globalThis.SillyTavern = {
     getContext: () => ({ getRequestHeaders: () => ({ 'X-CSRF-Token': 'csrf' }) }),

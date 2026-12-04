@@ -12079,6 +12079,8 @@ function emptyState() {
         ],
         chatSchemeId: 'lsch_default',
       },
+      /* 副 API：只给总结、写提示词、内置助手用；空着就借当前聊天接口 */
+      aux: { apiId: '' },
       /* 绘图接口跟聊天的 API 预设完全分开：自己一套引擎 / 地址 / Key / 模型 */
       image: {
         engine: 'novelai',        // novelai 官方 | doubao 火山方舟 | custom 自定义接口
@@ -13471,6 +13473,11 @@ function normalize(raw) {
     prompt: normalizeProactivePrompt(proactiveSource.prompt),
   };
   merged.settings.chat = { ...base.settings.chat, ...(merged.settings.chat || {}) };
+  merged.settings.aux = {
+    ...base.settings.aux,
+    ...(raw.settings?.aux && typeof raw.settings.aux === 'object' ? raw.settings.aux : {}),
+  };
+  if (typeof merged.settings.aux.apiId !== 'string') merged.settings.aux.apiId = '';
   merged.settings.chat.behavior = {
     ...base.settings.chat.behavior,
     ...(merged.settings.chat.behavior && typeof merged.settings.chat.behavior === 'object' ? merged.settings.chat.behavior : {}),
@@ -15993,6 +16000,11 @@ function stopTavernGeneration() {
  * 这里统一把用户填的 Base URL / Path 收成“只到 /v1”的根，避免拼成
  * .../v1/chat/completions/chat/completions。
  */
+/** 地址末尾已经是版本根（/v1、/api/v3 等）就不再叠 /v1，火山方舟走的是 /api/v3。 */
+function hasVersionTail(base) {
+  return /\/(?:api\/)?v\d+(?:[a-z0-9.-]*)?$/i.test(base);
+}
+
 function chatCompletionsRoot(url, path = '') {
   let base = String(url || '').trim().replace(/\/+$/, '');
   let route = String(path || '').trim();
@@ -16007,6 +16019,7 @@ function chatCompletionsRoot(url, path = '') {
     .replace(/\/chat\/completions$/i, '')
     .replace(/\/models$/i, '');
   if (!base) return route || '/v1';
+  if (hasVersionTail(base)) return base;
   if (!route) route = '/v1';
   if (base.endsWith(route)) return base;
   if (route.startsWith('/v1') && /\/v1$/i.test(base)) return base;
@@ -21674,6 +21687,275 @@ exports["parseChatTransferText"] = parseChatTransferText;
 exports["mergeChatHistory"] = mergeChatHistory;
 exports["mergeDiaryEntries"] = mergeDiaryEntries;
 };
+__mods["meme/side-api.js"] = function(module, exports, __req){
+/**
+ * meme-phone · 副 API
+ *
+ * 「副 API」是单独挑出来的一套文本接口，只干杂活：总结聊天、写绘图提示词、给内置助手当脑子。
+ * 聊天用哪套接口不受它影响；它空着时就借当前聊天接口，保证开箱能用。
+ * 这里的函数都只读 state、不直接写存档，调用方自己 ctx.save()。
+ */
+
+const AUX_TIMEOUT_MS = 60_000;
+/* 总结只送最近这么多字，太长的聊天先截断，别把副 API 一次撑爆 */
+const AUX_INPUT_LIMIT = 12_000;
+const AUX_OUTPUT_LIMIT = 600;
+
+const SUMMARY_SYSTEM = [
+  '你在给一台手机做聊天总结。',
+  '把给你的这段对话压成可复用的记忆：谁和谁、聊了什么、态度和情绪怎么变、有没有约定或秘密。',
+  '只写中文，分 3 到 6 条短句，每条一行，不要标题、不要客套、不要复述原话。',
+].join('\n');
+
+const PROMPT_SYSTEM = [
+  '你把中文画面改写成 NovelAI 用的英文提示词。',
+  '只输出 tag，用英文逗号分隔；不要解释、不要编号、不要引号、不要代码块。',
+  '保留人物外观、服装、动作、表情、镜头、光线、场景、氛围；把中文里的抽象情绪翻成可见的视觉特征。',
+  '不要写质量词（masterpiece、best quality 之类），调用方会自己加。',
+].join('\n');
+
+const AGENT_SYSTEM = [
+  '你是「小手机」里的助手，能调用手机上的工具。',
+  '每次只输出一个 JSON 对象，不要代码块、不要多余文字：',
+  '{"tool":"summary","args":{"contact":"联系人名字"}} —— 总结和这个人的聊天',
+  '{"tool":"prompt","args":{"description":"中文画面"}} —— 把画面改写成绘图提示词',
+  '{"tool":"open","args":{"app":"draw"}} —— 打开手机里的 App（draw 绘图 / chat 聊天 / api 接口 / games 游戏 / settings 设置）',
+  '{"tool":"reply","args":{"text":"要对用户说的话"}} —— 直接回答，不再调工具',
+  '工具返回结果后，根据结果继续；能回答就用 reply 收尾。回答用中文口语，简短。',
+].join('\n');
+
+/** 读 settings.aux，缺字段就地补齐（只补内存，落盘由调用方决定）。 */
+function auxSettings(state) {
+  if (!state || typeof state !== 'object') return { apiId: '' };
+  if (!state.settings || typeof state.settings !== 'object') state.settings = {};
+  if (!state.settings.aux || typeof state.settings.aux !== 'object') state.settings.aux = { apiId: '' };
+  const aux = state.settings.aux;
+  if (typeof aux.apiId !== 'string') aux.apiId = '';
+  return aux;
+}
+
+function apiPresetsOf(state) {
+  const list = state?.settings?.api?.presets;
+  return Array.isArray(list) ? list.filter(item => item && typeof item === 'object') : [];
+}
+
+/** 选中的副 API；没单独选就退回当前聊天接口，再没有就返回 null。 */
+function auxPreset(state) {
+  const presets = apiPresetsOf(state);
+  const aux = auxSettings(state);
+  const picked = presets.find(item => item.id === aux.apiId);
+  if (picked) return { preset: picked, source: 'aux' };
+  const chatId = String(state?.settings?.api?.activeChat || '');
+  const chat = presets.find(item => item.id === chatId) || presets[0] || null;
+  return { preset: chat, source: chat ? 'chat' : 'none' };
+}
+
+/** 给界面用的一句话状态。 */
+function auxStatus(state) {
+  const { preset, source } = auxPreset(state);
+  if (!preset) return { ready: false, preset: null, text: '还没有可用的接口，去「接口」里建一套' };
+  if (preset.engine === 'tavern') {
+    return { ready: true, preset, text: `借酒馆模型${preset.model ? ` · ${preset.model}` : ''} · 总结和写词都用它` };
+  }
+  const missing = !String(preset.url || '').trim() ? '还缺接口地址' : (!String(preset.key || '').trim() ? '还缺 Key' : '');
+  const prefix = source === 'aux' ? '副 API' : '没单独设副 API，暂借聊天接口';
+  return {
+    ready: !missing,
+    preset,
+    text: `${prefix} · ${preset.name || '未命名'}${preset.model ? ` · ${preset.model}` : ''}${missing ? ` · ${missing}` : ''}`,
+  };
+}
+
+/** 调一次副 API；超时就中断，不把请求永远挂着。 */
+async function auxGenerate({ host, preset, system = '', prompt = '', messages = null, timeoutMs = AUX_TIMEOUT_MS }) {
+  if (!preset) throw new Error('先配一套副 API：接口页选一套，点「设为副 API」');
+  const generate = host?.generate;
+  if (typeof generate !== 'function') throw new Error('这台手机没接上模型接口，副 API 用不了');
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : 0;
+  try {
+    const result = await generate({
+      prompt,
+      system,
+      messages,
+      preset,
+      demo: false,
+      signal: controller?.signal || null,
+    });
+    if (result?.error) throw new Error(result.error);
+    const text = String(result?.text || '').trim();
+    if (!text) throw new Error('副 API 没有返回内容');
+    return text;
+  } catch (error) {
+    if (controller?.signal?.aborted) throw new Error(`副 API 超时（${Math.round(timeoutMs / 1000)}s 没回）`);
+    throw error;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/** 把聊天记录拼成给总结用的纯文本。 */
+function transcriptOf(messages = [], contactName = 'TA', limit = AUX_INPUT_LIMIT) {
+  const lines = [];
+  messages.forEach(message => {
+    const text = String(message?.text || '').replace(/\s+/g, ' ').trim();
+    if (!text) return;
+    const who = message.from === 'me' ? '我' : (contactName || 'TA');
+    lines.push(`${who}：${text}`);
+  });
+  const joined = lines.join('\n');
+  return joined.length > limit ? joined.slice(-limit) : joined;
+}
+
+/** 总结一段聊天；返回纯文本总结。 */
+async function summarizeChat({ host, preset, contactName, messages, timeoutMs = AUX_TIMEOUT_MS }) {
+  const transcript = transcriptOf(messages, contactName);
+  if (!transcript.trim()) throw new Error('这段聊天还没有能总结的内容');
+  const text = await auxGenerate({
+    host,
+    preset,
+    system: SUMMARY_SYSTEM,
+    prompt: `联系人是「${contactName || 'TA'}」。下面是聊天记录，按时间顺序：\n\n${transcript}`,
+    timeoutMs,
+  });
+  return text.slice(0, AUX_OUTPUT_LIMIT).trim();
+}
+
+/** 去掉模型爱加的代码块、引号和标签前缀，只留 tag 串。 */
+function cleanPromptTags(raw) {
+  let text = String(raw || '');
+  text = text.replace(/```[a-zA-Z]*\s*/g, '').replace(/```/g, '');
+  text = text.trim();
+  text = text.replace(/^(提示词|画面|prompt|tags?)\s*[:：]\s*/i, '');
+  text = text.replace(/^["'“”‘’]+|["'“”‘’]+$/g, '');
+  text = text.replace(/\s*\n+\s*/g, ' ');
+  text = text.replace(/[，、]/g, ',');
+  text = text.replace(/\s*,\s*/g, ', ');
+  text = text.replace(/(,\s*)+/g, ', ');
+  text = text.replace(/^[,\s]+|[,\s]+$/g, '');
+  return text.slice(0, AUX_OUTPUT_LIMIT).trim();
+}
+
+/** 中文画面 → NAI tag 串。 */
+async function writePrompt({ host, preset, description, timeoutMs = AUX_TIMEOUT_MS }) {
+  const text = String(description || '').trim();
+  if (!text) throw new Error('先写一句中文画面，再让副 API 改写成提示词');
+  const raw = await auxGenerate({
+    host,
+    preset,
+    system: PROMPT_SYSTEM,
+    prompt: text.slice(0, 600),
+    timeoutMs,
+  });
+  const tags = cleanPromptTags(raw);
+  if (!tags) throw new Error('副 API 没写出提示词，再试一次');
+  return tags;
+}
+
+/** 从模型输出里抠出第一个 JSON 对象，容忍代码块和前后废话。 */
+function parseAgentAction(raw) {
+  const text = String(raw || '').trim();
+  if (!text) return null;
+  const start = text.indexOf('{');
+  if (start < 0) return null;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let index = start; index < text.length; index += 1) {
+    const char = text[index];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (char === '\\') escaped = true;
+      else if (char === '"') inString = false;
+      continue;
+    }
+    if (char === '"') { inString = true; continue; }
+    if (char === '{') depth += 1;
+    else if (char === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        try {
+          const parsed = JSON.parse(text.slice(start, index + 1));
+          if (!parsed || typeof parsed !== 'object') return null;
+          const tool = String(parsed.tool || parsed.action || '').trim();
+          if (!tool) return null;
+          const args = parsed.args && typeof parsed.args === 'object' ? parsed.args : (parsed.arguments || {});
+          return { tool, args: args && typeof args === 'object' ? args : {} };
+        } catch {
+          return null;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * 内置助手的一轮：模型决定调工具还是直接回话，最多走 maxSteps 步。
+ * runTool(tool, args) 由调用方提供，负责真正去执行并把结果作为字符串返回。
+ */
+async function runAgent({
+  host,
+  preset,
+  ask,
+  context = '',
+  history = [],
+  runTool,
+  maxSteps = 3,
+  timeoutMs = AUX_TIMEOUT_MS,
+}) {
+  const question = String(ask || '').trim();
+  if (!question) throw new Error('先说一句要做什么');
+  const messages = [{ role: 'system', content: `${AGENT_SYSTEM}${context ? `\n\n${context}` : ''}` }];
+  history.slice(-8).forEach(item => {
+    if (!item || !item.text) return;
+    messages.push({ role: item.role === 'assistant' ? 'assistant' : 'user', content: String(item.text).slice(0, 1200) });
+  });
+  messages.push({ role: 'user', content: question });
+
+  const steps = [];
+  for (let step = 0; step < maxSteps; step += 1) {
+    const raw = await auxGenerate({ host, preset, messages, timeoutMs });
+    const action = parseAgentAction(raw);
+    if (!action || action.tool === 'reply' || action.tool === 'answer') {
+      const text = action?.args?.text || action?.args?.answer || raw;
+      return { text: String(text).trim().slice(0, 1200), steps };
+    }
+    let result = '';
+    try {
+      result = String(await runTool(action.tool, action.args || {}) ?? '');
+    } catch (error) {
+      result = `失败：${error?.message || error}`;
+    }
+    steps.push({ tool: action.tool, args: action.args || {}, result: result.slice(0, 400) });
+    messages.push({ role: 'assistant', content: raw });
+    messages.push({
+      role: 'user',
+      content: `工具 ${action.tool} 返回：${result.slice(0, 2000)}\n继续：还要调工具就再输出一个 JSON，不用了就输出 {"tool":"reply","args":{"text":"..."}}`,
+    });
+  }
+  const last = steps[steps.length - 1];
+  return {
+    text: last ? `做完了，最后一步是「${last.tool}」：${last.result}` : '没想出下一步，换个说法再试',
+    steps,
+  };
+}
+
+exports["AUX_TIMEOUT_MS"] = AUX_TIMEOUT_MS;
+exports["AUX_INPUT_LIMIT"] = AUX_INPUT_LIMIT;
+exports["AUX_OUTPUT_LIMIT"] = AUX_OUTPUT_LIMIT;
+exports["auxSettings"] = auxSettings;
+exports["apiPresetsOf"] = apiPresetsOf;
+exports["auxPreset"] = auxPreset;
+exports["auxStatus"] = auxStatus;
+exports["auxGenerate"] = auxGenerate;
+exports["transcriptOf"] = transcriptOf;
+exports["summarizeChat"] = summarizeChat;
+exports["cleanPromptTags"] = cleanPromptTags;
+exports["writePrompt"] = writePrompt;
+exports["parseAgentAction"] = parseAgentAction;
+exports["runAgent"] = runAgent;
+};
 __mods["meme/apps/chat.js"] = function(module, exports, __req){
 /**
  * meme-phone · 聊天
@@ -21695,6 +21977,7 @@ const { requestStats, estimateTokens, proactiveLead, serializeMessage, MAX_CONTE
 const { createChatExport, parseChatTransferText, mergeChatHistory, mergeDiaryEntries, MAX_CHAT_TRANSFER_BYTES } = __req("meme/chat-transfer.js");
 const { avatarHtml, chatAvatarHtml, copyText, esc, shortText, timeText } = __req("meme/shell.js");
 const { isWorldChat, storyDateOf } = __req("meme/world.js");
+const { auxStatus, summarizeChat } = __req("meme/side-api.js");
 const { renderBehaviorBubble, isSystemBehavior, parseBehaviorReply } = __req("meme/behavior.js");
 const {
   applyBehaviorMessage, appointmentByMessage, respondAppointment, completeAppointment,
@@ -23574,6 +23857,33 @@ const threadSettingsApp = {
 };
 
 
+/* 用副 API 把「到这条为止」的聊天压成一段总结，只展示，不改会话内容 */
+function summarizeUpTo(ctx, chat, contact, message) {
+  const status = auxStatus(ctx.state);
+  if (!status.ready) {
+    ctx.toast(status.text);
+    return;
+  }
+  const index = (chat.messages || []).findIndex(item => item.id === message.id);
+  if (index < 0) return;
+  ctx.toast('副 API 在总结…');
+  summarizeChat({
+    host: ctx.host,
+    preset: status.preset,
+    contactName: contact?.name || 'TA',
+    messages: chat.messages.slice(0, index + 1),
+  }).then(text => {
+    ctx.openSheet({
+      kind: 'panel',
+      title: '总结到这条',
+      body: `<div style="white-space:pre-wrap;line-height:1.65;font-size:calc(14px * var(--font-scale))">${esc(text)}</div>`,
+      doneLabel: '看完了',
+    });
+  }).catch(error => {
+    ctx.toast(error?.message || '总结没写成');
+  });
+}
+
 const threadApp = {
   id: 'thread', name: '会话', icon: 'chat',
 
@@ -24039,6 +24349,7 @@ const threadApp = {
           ...(message.text ? [
             { label: '编辑这条', value: 'edit', icon: 'brush', note: message.from === 'me' ? '改的是自己发出去那条' : '只能改自己发的那条' },
             { label: '翻译这条', value: 'translate', icon: 'book', note: message.translation ? '再点一次收起译文' : '按当前模型翻，只翻这一句' },
+            { label: '总结到这条', value: 'summarize', icon: 'book', note: auxStatus(ctx.state).ready ? '副 API 把前面的聊天压成要点' : '先去「接口」里设一套副 API' },
           ] : []),
           { label: '收藏这条', value: 'favorite', icon: 'bookmark', note: '存进「收藏」，删了聊天也还在' },
           { label: '转发给…', value: 'forward', icon: 'forward' },
@@ -24053,6 +24364,7 @@ const threadApp = {
         onPick: (value) => {
           if (value === 'edit') { threadApp.handle(ctx, 'edit-message', { chat: chat.id, msg: message.id }); return; }
           if (value === 'translate') { threadApp.handle(ctx, 'translate-message', { chat: chat.id, msg: message.id }); return; }
+          if (value === 'summarize') { summarizeUpTo(ctx, chat, contact, message); return; }
           if (value === 'select') {
             ctx.shell.select = { chatId: chat.id, ids: [message.id] };
             ctx.rerender();
@@ -26419,6 +26731,7 @@ const { esc } = __req("meme/shell.js");
 const { proactivePromptFor, normalizeProactivePrompt } = __req("meme/data.js");
 const { PROACTIVE_PROMPT_MAX_LENGTH } = __req("meme/preset-defaults.js");
 const { openParallelRoom } = __req("meme/room.js");
+const { auxStatus } = __req("meme/side-api.js");
 
 function downloadBackup(ctx, includeKeys) {
   try {
@@ -26555,6 +26868,7 @@ const settingsApp = {
           <div class="mp-group-box">
             ${row(ctx, { iconName: 'code', title: '酒馆连接', value: apiReady ? '已连接' : '未连接', act: 'set-host-status' })}
             ${row(ctx, { iconName: 'code', title: '聊天接口与预设', act: 'set-open', app: 'api' })}
+            ${row(ctx, { iconName: 'spark', title: '副 API（总结 / 写词 / 助手）', value: auxStatus(state).ready ? '就绪' : '未配好', act: 'set-open', app: 'api' })}
           </div>
         </div>
 
@@ -27670,6 +27984,7 @@ const { icon } = __req("meme/icons.js");
 const { esc } = __req("meme/shell.js");
 const { newId } = __req("meme/data.js");
 const { novelaiImage, probeImageApi } = __req("meme/host.js");
+const { auxStatus, writePrompt } = __req("meme/side-api.js");
 
 const SIZES = [
   { key: '832x1216', w: 832, h: 1216, label: '竖版 832×1216' },
@@ -28047,6 +28362,7 @@ let drawEdit = null;   // { kind: 'scheme' | 'api' | 'preset', id, value }
 let drawDel = null;    // { kind: 'scheme' | 'api' | 'preset', id }
 let expandedApiId = '';
 let expandedPromptId = '';
+let writing = false;   // 副 API 正在改写提示词
 
 const drawApp = {
   id: 'draw', name: '绘图', icon: 'image',
@@ -28230,6 +28546,9 @@ const drawApp = {
             ? `<span class="mp-draw-desc-text">${esc(draw.lastPrompt)}</span>`
             : `<span class="mp-draw-desc-empty">写一句中文画面，比如「沈砚坐在便利店门口的台阶上，夜里，侧脸，路灯下抽烟」</span>`}
           ${icon('brush')}
+        </button>
+        <button class="mp-api-more-btn" data-act="draw-ai-prompt" type="button" ${writing ? 'disabled' : ''}>
+          ${icon('spark')}<span>${writing ? '副 API 在写…' : '改成 NAI 提示词'}</span>
         </button>
 
         <button class="mp-draw-run${busy ? ' is-busy' : ''}" data-act="draw-run" type="button">
@@ -28611,6 +28930,27 @@ const drawApp = {
       return true;
     }
 
+    if (act === 'draw-ai-prompt') {
+      if (writing) return true;
+      const status = auxStatus(ctx.state);
+      if (!status.ready) { ctx.toast(status.text); return true; }
+      if (!String(draw.lastPrompt || '').trim()) { ctx.toast('先写一句中文画面，再让副 API 改写成提示词'); return true; }
+      writing = true;
+      ctx.rerender();
+      writePrompt({ host: ctx.host, preset: status.preset, description: draw.lastPrompt })
+        .then(tags => {
+          draw.lastPrompt = tags;
+          ctx.save();
+          ctx.toast('已改写成 NAI 提示词');
+        })
+        .catch(error => ctx.toast(error?.message || '副 API 没写成提示词'))
+        .finally(() => {
+          writing = false;
+          ctx.rerender();
+        });
+      return true;
+    }
+
     if (act === 'draw-pos' || act === 'draw-neg') {
       const target = promptById(data.id);
       if (!target) return true;
@@ -28881,6 +29221,7 @@ __mods["meme/apps/api.js"] = function(module, exports, __req){
 
 const { icon } = __req("meme/icons.js");
 const { esc } = __req("meme/shell.js");
+const { auxSettings } = __req("meme/side-api.js");
 const {
   newId, chatSchemesOf, activeChatScheme, applyChatScheme,
   replyPresetFor, replyPresetsOf,
@@ -29340,8 +29681,8 @@ function modelPickerHtml(preset, draft) {
       <div class="mp-select-wrap mp-api-mini-select"><select data-act="api-model-select" data-id="${preset.id}" aria-label="从拉取到的模型里选">
         ${modelOptions}
       </select>${icon('chevron')}</div>
-      <input class="mp-api-input" data-api-field="model" type="text" value="${esc(draft.model || '')}" placeholder="也可以手填模型名" spellcheck="false">
-    </div>` : `<input class="mp-api-input" data-api-field="model" type="text" value="${esc(draft.model || '')}" placeholder="gpt-4o-mini" spellcheck="false">`;
+      <input class="mp-api-input" data-api-field="model" type="text" value="${esc(draft.model || '')}" placeholder="模型名，火山方舟填 ep-…" spellcheck="false">
+    </div>` : `<input class="mp-api-input" data-api-field="model" type="text" value="${esc(draft.model || '')}" placeholder="模型名，火山方舟填 ep-…" spellcheck="false">`;
 }
 
 function presetDetail(ctx, store, preset) {
@@ -29391,7 +29732,7 @@ function presetDetail(ctx, store, preset) {
             <span>API Base URL</span>
             <input class="mp-api-input" data-api-field="url" type="text" value="${esc(draft.url || '')}" placeholder="https://api.example.com/v1" spellcheck="false">
           </label>
-          <div class="mp-api-field-hint" style="grid-column:1/-1">只填到 /v1，聊天接口路径会自动接上，不用手填 /chat/completions。</div>
+          <div class="mp-api-field-hint" style="grid-column:1/-1">填到版本根：OpenAI 兼容填 /v1，火山方舟填 /api/v3，聊天路径会自动接上。</div>
           <div class="mp-api-field" style="grid-column:1/-1">
             <span>API Key</span>
             <div class="mp-api-key">
@@ -29424,6 +29765,7 @@ function presetDetail(ctx, store, preset) {
       ${tavern ? '' : `
       <button class="mp-api-test" data-act="api-test" data-id="${preset.id}" type="button">${icon('refresh')}<span>测试连接 · 拉取模型</span></button>
       <div class="mp-api-more">
+        <button class="mp-api-more-btn" data-act="api-set-aux" data-id="${preset.id}" type="button">${auxSettings(ctx.state).apiId === preset.id ? '取消副 API' : '设为副 API'}</button>
         <button class="mp-api-more-btn" data-act="api-clone" data-id="${preset.id}" type="button">复制接口</button>
         <button class="mp-api-more-btn is-danger" data-act="api-del" data-id="${preset.id}" type="button">${icon('trash')}<span>删除接口</span></button>
       </div>`}
@@ -29555,6 +29897,7 @@ const apiListApp = {
     const rows = store.presets.map(preset => {
       const draft = draftFor(preset);
       const active = preset.id === store.activeChat;
+      const isAux = preset.id === auxSettings(ctx.state).apiId;
       const changed = draftChanged(preset);
       const open = preset.id === expandedId;
       const dot = presetDot(preset);
@@ -29567,7 +29910,7 @@ const apiListApp = {
           <button class="mp-row mp-api-row${open ? ' is-open' : ''}" data-act="api-toggle" data-id="${preset.id}" type="button" aria-expanded="${open}">
             ${icon('code')}
             <span class="mp-row-main">
-              <span class="mp-row-name">${esc(draft.name || '未命名')}${active ? '<span class="mp-api-chip">当前</span>' : ''}${changed ? '<span class="mp-api-chip is-draft">未保存</span>' : ''}</span>
+              <span class="mp-row-name">${esc(draft.name || '未命名')}${active ? '<span class="mp-api-chip">当前</span>' : ''}${isAux ? '<span class="mp-api-chip">副 API</span>' : ''}${changed ? '<span class="mp-api-chip is-draft">未保存</span>' : ''}</span>
               <span class="mp-row-sub">${esc(sub)}</span>
             </span>
             <span class="mp-api-row-side">
@@ -29642,6 +29985,7 @@ const apiListApp = {
         </div>
         <div class="mp-api-list">${rows}</div>
         <button class="mp-api-import" data-act="api-import-tavern" type="button">从酒馆导入当前接口</button>
+        <button class="mp-api-import" data-act="api-new-doubao" type="button">新建豆包（火山方舟）接口</button>
 
         <div class="mp-api-sec-head">
           <div class="mp-api-sec-copy">
@@ -29956,6 +30300,17 @@ const apiListApp = {
       return true;
     }
 
+    if (act === 'api-set-aux') {
+      const preset = store.presets.find(item => item.id === String(data.id || ''));
+      if (!preset) return true;
+      const aux = auxSettings(ctx.state);
+      aux.apiId = aux.apiId === preset.id ? '' : preset.id;
+      ctx.save();
+      redraw(ctx);
+      say(ctx, aux.apiId ? `「${preset.name || '未命名'}」设为副 API：总结、写提示词、助手都用它` : '不再单独指定副 API，暂借当前聊天接口');
+      return true;
+    }
+
     if (act === 'api-clone') {
       const source = store.presets.find(item => item.id === String(data.id || '')) || store.presets[0];
       if (!source) return true;
@@ -30000,6 +30355,28 @@ const apiListApp = {
       return true;
     }
 
+    if (act === 'api-new-doubao') {
+      /* 豆包走火山方舟的 OpenAI 兼容接口：地址填到 /api/v3，Key 用 ARK_API_KEY，模型填推理接入点或模型名 */
+      const preset = {
+        id: newId('api'),
+        name: '豆包（火山方舟）',
+        engine: 'openai',
+        url: 'https://ark.cn-beijing.volces.com/api/v3',
+        path: '',
+        model: '',
+        key: '',
+        temp: 0.7,
+      };
+      store.presets.push(preset);
+      expandedId = preset.id;
+      schemeEdit = null;
+      apiDelete = null;
+      ctx.save();
+      redraw(ctx);
+      say(ctx, '建好豆包接口了，填 ARK Key 和推理接入点，再「设为副 API」');
+      return true;
+    }
+
     if (act === 'api-new') {
       /* 新建接口：开一套空白外部接口，不复制别人的 Key，避免把旧地址身份带进来；
          想复制现有接口走详情里的「复制接口」。 */
@@ -30029,6 +30406,221 @@ const apiListApp = {
 
 exports["clonePreset"] = clonePreset;
 exports["apiListApp"] = apiListApp;
+};
+__mods["meme/apps/assistant.js"] = function(module, exports, __req){
+/**
+ * meme-phone · 助手
+ *
+ * 内置 agent 的落地页：调副 API，能总结聊天、写绘图提示词、打开 App，再把结果说回来。
+ * 对话存在 state.assistant.messages 里，跟手机一起备份；busy 只在内存，不进存档。
+ */
+
+const { icon } = __req("meme/icons.js");
+const { esc } = __req("meme/shell.js");
+const { contactsOf, chatFor, newId } = __req("meme/data.js");
+const { auxStatus, summarizeChat, writePrompt, runAgent } = __req("meme/side-api.js");
+
+let busy = false;
+let lastError = '';
+
+function assistantOf(state) {
+  if (!state.assistant || typeof state.assistant !== 'object') state.assistant = { messages: [] };
+  if (!Array.isArray(state.assistant.messages)) state.assistant.messages = [];
+  return state.assistant;
+}
+
+const OPENABLE = {
+  draw: { view: 'app-draw', name: '绘图' },
+  chat: { view: 'app-chat', name: '聊天' },
+  api: { view: 'app-api', name: '接口' },
+  games: { view: 'app-games', name: '游戏' },
+  settings: { view: 'app-settings', name: '设置' },
+  contacts: { view: 'app-contacts', name: '通讯录' },
+  music: { view: 'app-music', name: '音乐' },
+  memory: { view: 'app-memory-presets', name: '记忆' },
+};
+
+function findContact(state, name) {
+  const wanted = String(name || '').trim().toLowerCase();
+  if (!wanted) return null;
+  return contactsOf(state).find(item => String(item.name || '').toLowerCase() === wanted)
+    || contactsOf(state).find(item => String(item.name || '').toLowerCase().includes(wanted))
+    || contactsOf(state).find(item => wanted.includes(String(item.name || '').toLowerCase()))
+    || null;
+}
+
+function rowsHtml(state) {
+  const log = assistantOf(state).messages.slice(-40);
+  if (!log.length) {
+    return `<div class="mp-empty" style="padding:18px 0">问问它：总结和某个人的聊天、把一句中文改成绘图提示词，或者让它打开某个 App。</div>`;
+  }
+  return log.map(item => {
+    const mine = item.role === 'user';
+    const steps = Array.isArray(item.steps) && item.steps.length
+      ? `<div class="mp-api-field-hint">${item.steps.map(step => `调了 ${esc(step.tool)}${step.args?.contact ? ` · ${esc(step.args.contact)}` : ''}`).join('；')}</div>`
+      : '';
+    return `
+      <div class="mp-msg${mine ? ' me' : ''}">
+        <div class="mp-msg-body">
+          <div class="mp-bubble">${esc(item.text || '')}</div>
+          ${steps}
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function render(ctx) {
+  const status = auxStatus(ctx.state);
+  const log = assistantOf(ctx.state);
+  const names = contactsOf(ctx.state).map(item => item.name).filter(Boolean).slice(0, 8);
+  const head = `
+    <div class="mp-thread-head">
+      <button class="mp-back" data-act="back" type="button">${icon('back')}</button>
+      <div class="mp-avatar" style="display:grid;place-items:center">${icon('spark')}</div>
+      <div style="flex:1;min-width:0">
+        <div class="mp-thread-name">助手</div>
+        <div class="mp-thread-status"><span class="mp-dot"></span>${status.ready ? '副 API 就绪' : '还没配好副 API'}</div>
+      </div>
+      <button class="mp-icon-btn" data-act="as-clear" type="button" aria-label="清空对话">${icon('trash')}</button>
+    </div>`;
+
+  const apiCard = `
+    <div class="mp-api-scheme" style="margin:10px 0 6px">
+      <div class="mp-api-sec-head is-inside">
+        <div class="mp-api-sec-copy">
+          <div class="mp-api-scheme-kicker">副 API</div>
+          <div class="mp-api-sec-sub">${esc(status.text)}</div>
+        </div>
+        <button class="mp-api-more-btn" data-act="as-open-api" type="button">去接口${icon('chevron')}</button>
+      </div>
+      ${names.length ? `<div class="mp-api-field-hint">能总结：${esc(names.join('、'))}</div>` : ''}
+    </div>`;
+
+  const error = lastError ? `<div class="mp-composer-tip is-error">${esc(lastError)}</div>` : '';
+  const typing = busy ? `<div class="mp-msg mp-msg-typing"><div class="mp-msg-body"><div class="mp-typing"><i></i><i></i><i></i></div></div></div>` : '';
+
+  return `
+    <div class="mp-thread">
+      ${head}
+      <div class="mp-messages" id="mpAsMessages">
+        ${apiCard}
+        ${rowsHtml(ctx.state)}
+        ${typing}
+      </div>
+      <div class="mp-composer">
+        ${error}
+        <div class="mp-composer-row">
+          <div class="mp-compose-box">
+            <textarea class="mp-compose-input" rows="1" placeholder="让助手做点什么…" aria-label="给助手发消息"
+              enterkeyhint="send" autocomplete="off" spellcheck="false" maxlength="1200"></textarea>
+            <button class="mp-send is-on" data-act="as-send" type="button" aria-label="发送" ${busy ? 'disabled' : ''}>
+              <span class="mp-send-now">${icon('send')}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>`;
+}
+
+function scrollBottom(ctx) {
+  const box = ctx.shell?.root?.querySelector('#mpAsMessages');
+  if (box) box.scrollTop = box.scrollHeight;
+}
+
+async function send(ctx, text) {
+  const ask = String(text || '').trim();
+  if (!ask || busy) return;
+  const log = assistantOf(ctx.state);
+  const { preset } = auxStatus(ctx.state);
+  log.messages.push({ id: newId('as'), role: 'user', text: ask.slice(0, 1200), at: Date.now() });
+  if (log.messages.length > 80) log.messages = log.messages.slice(-80);
+  busy = true;
+  lastError = '';
+  ctx.save();
+  ctx.rerender();
+  scrollBottom(ctx);
+
+  const names = contactsOf(ctx.state).map(item => item.name).filter(Boolean);
+  try {
+    const result = await runAgent({
+      host: ctx.host,
+      preset,
+      ask,
+      context: names.length ? `这台手机的联系人：${names.join('、')}。总结时 contact 直接用这里的名字。` : '这台手机还没有联系人。',
+      history: log.messages.slice(0, -1).map(item => ({ role: item.role, text: item.text })),
+      runTool: async (tool, args) => {
+        if (tool === 'summary') {
+          const contact = findContact(ctx.state, args.contact || args.name || args.who);
+          if (!contact) return names.length ? `没找到这个人，现有联系人：${names.join('、')}` : '手机里还没有联系人';
+          const chat = chatFor(ctx.state, contact.id);
+          const text = await summarizeChat({
+            host: ctx.host,
+            preset,
+            contactName: contact.name,
+            messages: chat?.messages || [],
+          });
+          return `和「${contact.name}」的聊天总结：\n${text}`;
+        }
+        if (tool === 'prompt') {
+          return await writePrompt({ host: ctx.host, preset, description: args.description || args.text || '' });
+        }
+        if (tool === 'open') {
+          const key = String(args.app || '').replace(/^app-/, '');
+          const target = OPENABLE[key];
+          if (!target) return `没有「${key}」这个 App，能打开：${Object.keys(OPENABLE).join('、')}`;
+          ctx.go(target.view);
+          return `已打开${target.name}`;
+        }
+        return `没有「${tool}」这个工具，可用：summary / prompt / open / reply`;
+      },
+    });
+    log.messages.push({ id: newId('as'), role: 'assistant', text: result.text, steps: result.steps, at: Date.now() });
+  } catch (error) {
+    lastError = error?.message || '副 API 没接通';
+    log.messages.push({ id: newId('as'), role: 'assistant', text: `没做成：${lastError}`, at: Date.now() });
+  } finally {
+    busy = false;
+    ctx.save();
+    ctx.rerender();
+    scrollBottom(ctx);
+  }
+}
+
+const assistantApp = {
+  id: 'assistant',
+  name: '助手',
+  icon: 'spark',
+  render,
+  handle(ctx, act, data, event) {
+    if (act === 'as-send') {
+      const input = event?.target?.closest('.mp-composer')?.querySelector('textarea');
+      const text = String(input?.value || '');
+      if (input) input.value = '';
+      send(ctx, text);
+      return true;
+    }
+    if (act === 'as-clear') {
+      ctx.openSheet({
+        title: '清空和助手的对话？',
+        items: [{ label: '清空', value: 'clear', icon: 'trash', danger: true }],
+        onPick: () => {
+          assistantOf(ctx.state).messages = [];
+          lastError = '';
+          ctx.save();
+          ctx.rerender();
+        },
+      });
+      return true;
+    }
+    if (act === 'as-open-api') {
+      ctx.go('app-api');
+      return true;
+    }
+    return false;
+  },
+};
+
+exports["assistantApp"] = assistantApp;
 };
 __mods["meme/apps/user.js"] = function(module, exports, __req){
 /**
@@ -35590,6 +36182,7 @@ const { contactsApp, contactApp } = __req("meme/apps/contacts.js");
 const { settingsApp, appearanceApp } = __req("meme/apps/settings.js");
 const { drawApp } = __req("meme/apps/draw.js");
 const { apiListApp } = __req("meme/apps/api.js");
+const { assistantApp } = __req("meme/apps/assistant.js");
 const { userListApp, userEditApp } = __req("meme/apps/user.js");
 const { walletApp } = __req("meme/apps/wallet.js");
 const { characterApp } = __req("meme/apps/characters.js");
@@ -35628,6 +36221,7 @@ const APPS = {
   'app-help': helpApp,
   'app-draw': drawApp,
   'app-api': apiListApp,
+  'app-assistant': assistantApp,
   'app-presets': presetsApp,
   'reply-item': replyPresetApp,
   'app-user': userListApp,
@@ -35656,6 +36250,7 @@ const DESKTOP_APPS = [
   { id: 'extras', name: '小剧场', icon: 'theater', screen: 1 },
   { id: 'music', name: '音乐', icon: 'music', screen: 1 },
   { id: 'draw', name: '绘图', icon: 'image', screen: 1 },
+  { id: 'assistant', name: '助手', icon: 'spark', screen: 1 },
   { id: 'plans', name: '计划', icon: 'plan', screen: 2 },
   { id: 'dress', name: '装扮', icon: 'brush', screen: 2 },
   { id: 'presets', name: '预设', icon: 'reply', screen: 2 },
@@ -36203,6 +36798,7 @@ async function openMemePhone(options = {}) {
   const ai = makeAi(getCurrentState);
   const host = {
     probe: probeHost,
+    generate,
     readCharacters: readTavernCharacters,
     readCards: readTavernCards,
     readBooks: readCharacterBooks,

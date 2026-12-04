@@ -10,6 +10,7 @@ import { icon } from '../icons.js';
 import { esc } from '../shell.js';
 import { newId } from '../data.js';
 import { novelaiImage, probeImageApi } from '../host.js';
+import { auxStatus, writePrompt } from '../side-api.js';
 
 const SIZES = [
   { key: '832x1216', w: 832, h: 1216, label: '竖版 832×1216' },
@@ -387,6 +388,7 @@ let drawEdit = null;   // { kind: 'scheme' | 'api' | 'preset', id, value }
 let drawDel = null;    // { kind: 'scheme' | 'api' | 'preset', id }
 let expandedApiId = '';
 let expandedPromptId = '';
+let writing = false;   // 副 API 正在改写提示词
 
 export const drawApp = {
   id: 'draw', name: '绘图', icon: 'image',
@@ -570,6 +572,9 @@ export const drawApp = {
             ? `<span class="mp-draw-desc-text">${esc(draw.lastPrompt)}</span>`
             : `<span class="mp-draw-desc-empty">写一句中文画面，比如「沈砚坐在便利店门口的台阶上，夜里，侧脸，路灯下抽烟」</span>`}
           ${icon('brush')}
+        </button>
+        <button class="mp-api-more-btn" data-act="draw-ai-prompt" type="button" ${writing ? 'disabled' : ''}>
+          ${icon('spark')}<span>${writing ? '副 API 在写…' : '改成 NAI 提示词'}</span>
         </button>
 
         <button class="mp-draw-run${busy ? ' is-busy' : ''}" data-act="draw-run" type="button">
@@ -948,6 +953,27 @@ export const drawApp = {
         kind: 'text', title: '画面', placeholder: '中文描述，越具体越好',
         value: draw.lastPrompt, onText: value => { draw.lastPrompt = value; ctx.save(); ctx.rerender(); },
       });
+      return true;
+    }
+
+    if (act === 'draw-ai-prompt') {
+      if (writing) return true;
+      const status = auxStatus(ctx.state);
+      if (!status.ready) { ctx.toast(status.text); return true; }
+      if (!String(draw.lastPrompt || '').trim()) { ctx.toast('先写一句中文画面，再让副 API 改写成提示词'); return true; }
+      writing = true;
+      ctx.rerender();
+      writePrompt({ host: ctx.host, preset: status.preset, description: draw.lastPrompt })
+        .then(tags => {
+          draw.lastPrompt = tags;
+          ctx.save();
+          ctx.toast('已改写成 NAI 提示词');
+        })
+        .catch(error => ctx.toast(error?.message || '副 API 没写成提示词'))
+        .finally(() => {
+          writing = false;
+          ctx.rerender();
+        });
       return true;
     }
 

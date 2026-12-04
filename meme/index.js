@@ -20,6 +20,7 @@ import { contactsApp, contactApp } from './apps/contacts.js';
 import { settingsApp, appearanceApp } from './apps/settings.js';
 import { drawApp } from './apps/draw.js';
 import { apiListApp } from './apps/api.js';
+import { assistantApp } from './apps/assistant.js';
 import { userListApp, userEditApp } from './apps/user.js';
 import { walletApp } from './apps/wallet.js';
 import { characterApp } from './apps/characters.js';
@@ -58,6 +59,7 @@ const APPS = {
   'app-help': helpApp,
   'app-draw': drawApp,
   'app-api': apiListApp,
+  'app-assistant': assistantApp,
   'app-presets': presetsApp,
   'reply-item': replyPresetApp,
   'app-user': userListApp,
@@ -86,6 +88,7 @@ const DESKTOP_APPS = [
   { id: 'extras', name: '小剧场', icon: 'theater', screen: 1 },
   { id: 'music', name: '音乐', icon: 'music', screen: 1 },
   { id: 'draw', name: '绘图', icon: 'image', screen: 1 },
+  { id: 'assistant', name: '助手', icon: 'spark', screen: 1 },
   { id: 'plans', name: '计划', icon: 'plan', screen: 2 },
   { id: 'dress', name: '装扮', icon: 'brush', screen: 2 },
   { id: 'presets', name: '预设', icon: 'reply', screen: 2 },
@@ -633,6 +636,7 @@ export async function openMemePhone(options = {}) {
   const ai = makeAi(getCurrentState);
   const host = {
     probe: probeHost,
+    generate,
     readCharacters: readTavernCharacters,
     readCards: readTavernCards,
     readBooks: readCharacterBooks,

@@ -909,6 +909,11 @@ export function stopTavernGeneration() {
  * 这里统一把用户填的 Base URL / Path 收成“只到 /v1”的根，避免拼成
  * .../v1/chat/completions/chat/completions。
  */
+/** 地址末尾已经是版本根（/v1、/api/v3 等）就不再叠 /v1，火山方舟走的是 /api/v3。 */
+function hasVersionTail(base) {
+  return /\/(?:api\/)?v\d+(?:[a-z0-9.-]*)?$/i.test(base);
+}
+
 export function chatCompletionsRoot(url, path = '') {
   let base = String(url || '').trim().replace(/\/+$/, '');
   let route = String(path || '').trim();
@@ -923,6 +928,7 @@ export function chatCompletionsRoot(url, path = '') {
     .replace(/\/chat\/completions$/i, '')
     .replace(/\/models$/i, '');
   if (!base) return route || '/v1';
+  if (hasVersionTail(base)) return base;
   if (!route) route = '/v1';
   if (base.endsWith(route)) return base;
   if (route.startsWith('/v1') && /\/v1$/i.test(base)) return base;

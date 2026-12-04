@@ -15894,6 +15894,7 @@ async function presetCompletion(preset, { prompt, system, messages, signal = nul
 
 const NAI_MAX_ATTEMPTS = 4;
 const NAI_MAX_WAIT_MS = 60_000;
+const NAI_TIMEOUT_MS = 120_000;
 
 /**
  * NovelAI 出图。
@@ -15921,19 +15922,29 @@ async function novelaiImage({
 
   if (!token) throw new Error('先填 NovelAI 的 Key');
 
-  const payload = buildNaiPayload({ model, width, height, steps, scale, sampler, noise, seed, prompt, negative });
+  const streamModel = !isNaiZipModel(model);
+  const payload = buildNaiPayload({ model, width, height, steps, scale, sampler, noise, seed, prompt, negative, streamModel });
+  const endpoint = naiEndpoint(base, streamModel ? 'generate-image-stream' : 'generate-image');
 
   let result;
   for (let attempt = 1; ; attempt += 1) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), NAI_TIMEOUT_MS);
     try {
       let res;
       try {
-        res = await fetch(naiEndpoint(base, 'generate-image'), {
+        res = await fetch(endpoint, {
           method: 'POST',
           headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
+          signal: controller.signal,
         });
       } catch (error) {
+        if (controller.signal.aborted) {
+          const timedOut = new Error(`NovelAI 生成超时（${Math.round(NAI_TIMEOUT_MS / 1000)}s），没收到图片`);
+          timedOut.timeout = true;
+          throw timedOut;
+        }
         const wrapped = new Error(`连不上 ${base}：${error.message}`);
         wrapped.network = true;
         throw wrapped;
@@ -15956,6 +15967,8 @@ async function novelaiImage({
       ), NAI_MAX_WAIT_MS);
       console.warn(`[meme-phone] NAI 请求失败，${Math.round(waitMs / 1000)}s 后重试（第 ${attempt}/${NAI_MAX_ATTEMPTS - 1} 次）`, error);
       await naiDelay(waitMs);
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -15994,8 +16007,13 @@ function naiDelay(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
+/* V3 / Furry-3 走同步 ZIP 端点；V4 / V4.5 / V5 走事件流端点（msgpack 事件）。 */
+function isNaiZipModel(model) {
+  return /diffusion-3|furry-3/i.test(String(model || ''));
+}
+
 function isNai3Model(model) {
-  return String(model || '').includes('diffusion-3');
+  return isNaiZipModel(model);
 }
 
 /* NAI 5 只认这几种采样器，别的会被官方判参数错；选错了退回默认那个 */
@@ -16003,7 +16021,7 @@ const NAI_V5_SAMPLERS = new Set([
   'k_euler_ancestral', 'k_euler', 'k_dpmpp_2s_ancestral', 'k_dpmpp_2m_sde', 'k_dpmpp_2m', 'k_dpmpp_sde',
 ]);
 
-function buildNaiPayload({ model, width, height, steps, scale, sampler, noise, seed, prompt, negative }) {
+function buildNaiPayload({ model, width, height, steps, scale, sampler, noise, seed, prompt, negative, streamModel = true }) {
   const n3 = isNai3Model(model);
   const isV5 = /nai-diffusion-5/.test(String(model || ''));
   const safeSampler = isV5 && !NAI_V5_SAMPLERS.has(sampler) ? 'k_euler_ancestral' : sampler;
@@ -16027,7 +16045,7 @@ function buildNaiPayload({ model, width, height, steps, scale, sampler, noise, s
     noise_schedule: noise,
     skip_cfg_above_sigma: null,
     legacy_v3_extend: false,
-    stream: 'msgpack',
+    ...(streamModel ? { stream: 'msgpack' } : {}),
     seed: Number(seed) > 0 ? Number(seed) : Math.floor(Math.random() * 2 ** 32),
     negative_prompt: negative || '',
     reference_strength_multiple: [],
@@ -16177,6 +16195,10 @@ async function decodeImagePayload(buffer, contentType = '', label = '接口') {
     return { url: `data:image/${format === 'jpg' ? 'jpeg' : format};base64,${base64}` };
   }
 
+  /* 事件流端点：长度前缀 + msgpack 事件，取 FINAL 裸图 */
+  const msgpack = decodeNaiMsgpackEvents(bytes);
+  if (msgpack) return msgpack;
+
   const text = new TextDecoder().decode(bytes).trim();
   if (text.startsWith('{') || text.startsWith('[') || type.includes('json')) {
     let json = null;
@@ -16284,6 +16306,120 @@ async function unzipNaiImage(buffer) {
   if (!name) throw new Error(`NovelAI 返回的 ZIP 包里没有图片（${names.length} 个条目）`);
   if (!entries[name]?.length) throw new Error(`NovelAI 返回的图片是空文件：${name}`);
   return { base64: bytesToBase64(entries[name]), filename: name };
+}
+
+/* ---------------- 最小 msgpack 解码（只覆盖 NAI 事件流用到的类型） ---------------- */
+
+function msgpackView(bytes) {
+  return new DataView(bytes.buffer, bytes.byteOffset);
+}
+
+function readMsgpackStr(bytes, cursor, len) {
+  const slice = bytes.subarray(cursor.offset, cursor.offset + len);
+  cursor.offset += len;
+  return new TextDecoder().decode(slice);
+}
+
+function readMsgpackBin(bytes, cursor, len) {
+  const slice = bytes.subarray(cursor.offset, cursor.offset + len).slice();
+  cursor.offset += len;
+  return slice;
+}
+
+function readMsgpackArray(bytes, cursor, len) {
+  const arr = [];
+  for (let i = 0; i < len; i += 1) arr.push(readMsgpackValue(bytes, cursor));
+  return arr;
+}
+
+function readMsgpackMap(bytes, cursor, len) {
+  const obj = {};
+  for (let i = 0; i < len; i += 1) {
+    const key = readMsgpackValue(bytes, cursor);
+    obj[String(key)] = readMsgpackValue(bytes, cursor);
+  }
+  return obj;
+}
+
+function readMsgpackValue(bytes, cursor) {
+  const b = bytes[cursor.offset];
+  cursor.offset += 1;
+  if (b <= 0x7f) return b;
+  if (b >= 0xe0) return b - 256;
+  switch (b) {
+    case 0xc0: return null;
+    case 0xc2: return false;
+    case 0xc3: return true;
+    case 0xca: { const v = msgpackView(bytes).getFloat32(cursor.offset, false); cursor.offset += 4; return v; }
+    case 0xcb: { const v = msgpackView(bytes).getFloat64(cursor.offset, false); cursor.offset += 8; return v; }
+    case 0xcc: return bytes[cursor.offset++];
+    case 0xcd: { const v = msgpackView(bytes).getUint16(cursor.offset, false); cursor.offset += 2; return v; }
+    case 0xce: { const v = msgpackView(bytes).getUint32(cursor.offset, false); cursor.offset += 4; return v; }
+    case 0xcf: { const v = msgpackView(bytes).getBigUint64(cursor.offset, false); cursor.offset += 8; return Number(v); }
+    case 0xd0: { const v = msgpackView(bytes).getInt8(cursor.offset); cursor.offset += 1; return v; }
+    case 0xd1: { const v = msgpackView(bytes).getInt16(cursor.offset, false); cursor.offset += 2; return v; }
+    case 0xd2: { const v = msgpackView(bytes).getInt32(cursor.offset, false); cursor.offset += 4; return v; }
+    case 0xd3: { const v = msgpackView(bytes).getBigInt64(cursor.offset, false); cursor.offset += 8; return Number(v); }
+    case 0xd9: return readMsgpackStr(bytes, cursor, bytes[cursor.offset++]);
+    case 0xda: { const len = msgpackView(bytes).getUint16(cursor.offset, false); cursor.offset += 2; return readMsgpackStr(bytes, cursor, len); }
+    case 0xdb: { const len = msgpackView(bytes).getUint32(cursor.offset, false); cursor.offset += 4; return readMsgpackStr(bytes, cursor, len); }
+    case 0xc4: return readMsgpackBin(bytes, cursor, bytes[cursor.offset++]);
+    case 0xc5: { const len = msgpackView(bytes).getUint16(cursor.offset, false); cursor.offset += 2; return readMsgpackBin(bytes, cursor, len); }
+    case 0xc6: { const len = msgpackView(bytes).getUint32(cursor.offset, false); cursor.offset += 4; return readMsgpackBin(bytes, cursor, len); }
+    default:
+      if (b >= 0xa0 && b <= 0xbf) return readMsgpackStr(bytes, cursor, b & 0x1f);
+      if (b >= 0x90 && b <= 0x9f) return readMsgpackArray(bytes, cursor, b & 0x0f);
+      if (b >= 0x80 && b <= 0x8f) return readMsgpackMap(bytes, cursor, b & 0x0f);
+      throw new Error(`不支持的 msgpack 类型 0x${b.toString(16).padStart(2, '0')}`);
+  }
+}
+
+function base64ToBytes(text) {
+  const clean = String(text || '').replace(/^data:[^,]*,/, '');
+  const binary = atob(clean);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+function eventImageBytes(image) {
+  if (image instanceof Uint8Array) return image;
+  if (typeof image === 'string') {
+    try { return base64ToBytes(image); } catch { return null; }
+  }
+  if (Array.isArray(image)) return Uint8Array.from(image);
+  return null;
+}
+
+/**
+ * 解析事件流端点的非流式响应：4 字节大端长度前缀 + 逐帧 msgpack 事件，
+ * 取 FINAL 事件里的裸图（没有 FINAL 时退回最后一帧）。解不出图返回 null。
+ */
+function decodeNaiMsgpackEvents(bytes) {
+  const events = [];
+  let offset = 0;
+  while (offset + 4 <= bytes.length) {
+    const len = msgpackView(bytes).getUint32(offset, false);
+    offset += 4;
+    if (len === 0 || offset + len > bytes.length) break;
+    const message = bytes.subarray(offset, offset + len);
+    offset += len;
+    try {
+      const cursor = { offset: 0 };
+      const value = readMsgpackValue(message, cursor);
+      if (value && typeof value === 'object' && 'event_type' in value) events.push(value);
+    } catch {
+      /* 跳过单帧解不开的部分，继续处理后续帧 */
+    }
+  }
+  if (!events.length) return null;
+
+  const finalEvent = events.find(item => item.event_type === 'final') || events[events.length - 1];
+  const imageBytes = eventImageBytes(finalEvent.image);
+  if (!imageBytes || !imageBytes.length) return null;
+  const mime = imageMimeFromResponse(imageBytes, '');
+  if (!mime) return null;
+  return { url: imageDataUrl(imageBytes, mime) };
 }
 
 /**

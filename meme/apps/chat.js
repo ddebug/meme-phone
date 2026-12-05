@@ -46,6 +46,7 @@ const COMPOSER_PLUS_ITEMS = [
   { value: 'membership', label: '送会员', icon: 'spark' },
   { value: 'theater', label: '剧场设置', icon: 'theater' },
   { value: 'extra', label: '存剧场', icon: 'bookmark' },
+  { value: 'manual', label: '代写一条', icon: 'edit' },
 ];
 
 function poolFor(contact) {
@@ -881,7 +882,7 @@ function threadBody(ctx, chatId) {
           <span class="mp-quote-chip-text">${esc(quote.text)}</span>
           <button class="mp-sq-btn" data-act="clear-quote" data-chat="${chat.id}" type="button" style="width:26px;height:26px">${icon('close')}</button>
         </div>` : ''}
-        ${chat.failedTurn ? `<div class="mp-composer-tip is-error">${esc(chat.failedTurn.reason || '这一轮没接通')} <button class="mp-mini-btn" data-act="retry-turn" data-chat="${chat.id}" type="button">重试</button></div>` : ''}
+        ${chat.failedTurn ? `<div class="mp-composer-tip is-error">${esc(chat.failedTurn.reason || '这一轮没接通')} <button class="mp-mini-btn" data-act="retry-turn" data-chat="${chat.id}" type="button">重试</button> <button class="mp-mini-btn" data-act="write-turn" data-chat="${chat.id}" type="button">手动写一条</button></div>` : ''}
         ${selecting ? selectBarHtml(chat, selecting) : composerPlusHtml(ctx, chat)}
         ${selecting ? '' : `
         <div class="mp-composer-row">
@@ -1052,6 +1053,12 @@ function composerAction(ctx, chatId, value) {
   const chat = chatById(ctx.state, chatId);
   if (!chat) return;
   ctx.shell.plusOpen = '';
+
+  if (value === 'manual') {
+    openManualTurn(ctx, chat);
+    ctx.rerender();
+    return;
+  }
 
   if (value === 'photo') {
     const picker = ctx.shell.root.querySelector('#mpMsgPhoto');
@@ -1368,6 +1375,73 @@ function retryFailedTurn(ctx, chat, contact) {
   } else {
     runGeneration(ctx, chat, contact, { kind: 'reply', replaceIds: failed.replaceIds || [] });
   }
+}
+
+/**
+ * AI 没接通时手动补这一轮：按回复预设的标签解析成气泡，
+ * 顺带清掉待回标记；如果是重写失败，先移除原本要替换的旧气泡。
+ */
+export function applyManualTurn(state, chat, text, allowed) {
+  if (!chat) return [];
+  const content = String(text || '').trim();
+  if (!content) return [];
+  /* 一行一个气泡：行首行为标签交给解析器，其余按纯文本；[消息] 只当分隔符丢掉。 */
+  const tagLine = /^\[(表情|转账|红包|送会员|约定计划|好友申请|改个签|戳一戳|引用)\]/;
+  const bubbles = [];
+  content.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
+    .map(line => line.replace(/^\[消息\]/, '').replace(/\[\/消息\]$/, '').trim())
+    .filter(Boolean)
+    .forEach(line => {
+      if (!tagLine.test(line)) {
+        bubbles.push({ from: 'them', kind: 'text', text: line, behavior: null });
+        return;
+      }
+      const parsed = parseBehaviorReply(line, { from: 'them', allowed: allowed || {} });
+      if (parsed.length) bubbles.push(...parsed);
+      else bubbles.push({ from: 'them', kind: 'text', text: line, behavior: null });
+    });
+  if (!bubbles.length) return [];
+
+  const failed = chat.failedTurn;
+  if (failed && Array.isArray(failed.replaceIds) && failed.replaceIds.length) {
+    const drop = new Set(failed.replaceIds.map(String));
+    chat.messages = (chat.messages || []).filter(message => !drop.has(String(message.id)));
+  }
+  const pending = pendingUserMessages(chat);
+  clearPendingMessages(chat, pending.map(message => message.id));
+
+  const turnId = `tm${Date.now().toString(36)}`;
+  bubbles.forEach(bubble => pushMessage(state, chat.id, bubbleEntry(bubble, turnId)));
+  chat.failedTurn = null;
+  chat.unread = 0;
+  return bubbles;
+}
+
+function openManualTurn(ctx, chat) {
+  ctx.openSheet({
+    kind: 'form',
+    title: '手动写这一轮',
+    confirm: '写入',
+    fields: [{
+      name: 'text', type: 'textarea', label: 'TA 这条说了什么',
+      value: '',
+      placeholder: '一行一个气泡；也能直接用 [消息]、[表情] 之类的标签',
+      maxLength: 4000,
+      hint: '按回复预设的标签解析成气泡，写完就当作 TA 这一轮的回复；不再等模型。',
+    }],
+    onForm: values => {
+      const bubbles = applyManualTurn(ctx.state, chat, values.text, behaviorAllowed(ctx.state, chat));
+      if (!bubbles.length) {
+        ctx.toast('这条还是空的，先写点字');
+        openManualTurn(ctx, chat);
+        return;
+      }
+      ctx.save();
+      ctx.rerender();
+      scrollToBottom(ctx);
+      ctx.toast(`写入了 ${bubbles.length} 条`);
+    },
+  });
 }
 
 /* ------------------------------------------------------------ 导出 */
@@ -1964,6 +2038,13 @@ export const threadApp = {
       const chat = chatById(ctx.state, chatId);
       if (!chat) return true;
       retryFailedTurn(ctx, chat, contactById(ctx.state, chat.contactId));
+      return true;
+    }
+
+    if (act === 'write-turn') {
+      const chat = chatById(ctx.state, chatId);
+      if (!chat) return true;
+      openManualTurn(ctx, chat);
       return true;
     }
 

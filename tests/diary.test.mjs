@@ -318,6 +318,25 @@ test('日记生成：已整理的旧日期发日记块，本次目标日期仍�
   assert.ok(!raw.includes('[日记 2026-11-09]'));
 });
 
+test('日记转写：日期只在换天时打一次，行内只留时分', () => {
+  const dayOne = Array.from({ length: DIARY_SKIP_THRESHOLD + 1 }, (_, i) =>
+    msg('2026-11-09', { id: `f${i}`, text: `第${i}句` }));
+  const dayTwo = [msg('2026-11-10', { id: 'g0', text: '第二天' })];
+  const state = {
+    contacts: { c1: { name: '沈砚' } },
+    settings: { user: { name: '我' } },
+    users: [],
+    characters: [],
+    diary: { enabled: true, prompt: '', contacts: {} },
+  };
+  const chat = { contactId: 'c1', messages: [...dayOne, ...dayTwo] };
+  const text = diaryTranscriptForMessages(state, chat, chat.messages, { replaceSummarized: true, rawDates: ['2026-11-09', '2026-11-10'] });
+  assert.equal((text.match(/^【2026-11-09】$/gm) || []).length, 1);
+  assert.equal((text.match(/^【2026-11-10】$/gm) || []).length, 1);
+  assert.ok(text.includes('12:00 沈砚：第0句'), text.slice(0, 120));
+  assert.ok(!text.includes('[2026-11-09 12:00]'));
+});
+
 test('没有原文指纹的旧日记也替换；日记写成之后的新消息照发', () => {
   const covered = Array.from({ length: DIARY_SKIP_THRESHOLD + 1 }, (_, i) =>
     msg('2026-11-09', { id: `c${i}`, text: `覆盖前${i}` }));

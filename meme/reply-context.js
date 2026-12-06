@@ -317,8 +317,9 @@ export function diaryTranscriptForMessages(state, chat, messages, options = {}) 
   const groups = replaceSummarized ? diaryDayGroups(chat) : null;
   const replaced = new Set();
   const lines = [];
-  /* 日期只在换天时打一次，行内只留时分：一天上百条时，重复写年月日纯属烧 tk。 */
+  /* 日期只在换天时打一次；同一分钟连着的消息也只打一次时分，后面接着写。 */
   let lastDate = '';
+  let lastStamp = '';
   for (const message of (Array.isArray(messages) ? messages : [])) {
     if (!message || message.excluded) continue;
     const date = new Date(Number(message.at));
@@ -331,6 +332,7 @@ export function diaryTranscriptForMessages(state, chat, messages, options = {}) 
           lines.push(`[日记 ${dateKey}]\n${String(entry.text || '').trim()}`);
           replaced.add(dateKey);
           lastDate = dateKey;
+          lastStamp = '';
         }
         continue;
       }
@@ -338,12 +340,18 @@ export function diaryTranscriptForMessages(state, chat, messages, options = {}) 
     if (dateKey && dateKey !== lastDate) {
       lines.push(`【${dateKey}】`);
       lastDate = dateKey;
+      lastStamp = '';
     }
     const time = Number.isFinite(date.getTime())
       ? `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
       : '时间未知';
-    const line = `${time} ${messageWho(state, contact, message)}：${serializeMessage(message)}`;
-    if (line.trim()) lines.push(line);
+    const stamp = `${dateKey} ${time}`;
+    const prefix = stamp === lastStamp ? '' : `${time} `;
+    const line = `${prefix}${messageWho(state, contact, message)}：${serializeMessage(message)}`;
+    if (line.trim()) {
+      lines.push(line);
+      lastStamp = stamp;
+    }
   }
   return lines.join('\n');
 }

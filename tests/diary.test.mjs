@@ -337,6 +337,28 @@ test('日记转写：日期只在换天时打一次，行内只留时分', () =>
   assert.ok(!text.includes('[2026-11-09 12:00]'));
 });
 
+test('日记转写：同一分钟连着的消息只打一次时分', () => {
+  const base = atOf('2026-11-11');
+  const messages = [
+    msg('2026-11-11', { id: 's0', text: '第一句' }),
+    msg('2026-11-11', { id: 's1', text: '第二句', at: base + 20000 }),
+    msg('2026-11-11', { id: 's2', text: '第三句', at: base + 60000 }),
+  ];
+  const state = {
+    contacts: { c1: { name: '沈砚' } },
+    settings: { user: { name: '我' } },
+    users: [],
+    characters: [],
+    diary: { enabled: true, prompt: '', contacts: {} },
+  };
+  const chat = { contactId: 'c1', messages };
+  const text = diaryTranscriptForMessages(state, chat, messages, {});
+  assert.equal((text.match(/12:00 /g) || []).length, 1);
+  assert.ok(text.includes('12:00 沈砚：第一句'));
+  assert.ok(text.includes('\n沈砚：第二句'));
+  assert.ok(text.includes('12:01 沈砚：第三句'));
+});
+
 test('没有原文指纹的旧日记也替换；日记写成之后的新消息照发', () => {
   const covered = Array.from({ length: DIARY_SKIP_THRESHOLD + 1 }, (_, i) =>
     msg('2026-11-09', { id: `c${i}`, text: `覆盖前${i}` }));

@@ -563,6 +563,10 @@
   gap: var(--gm-gap);
   padding: 10px;
   overflow: hidden;
+  /* 盘面上按住滑动是交换宝石，不是滚页面 */
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .mp-gm-cell {

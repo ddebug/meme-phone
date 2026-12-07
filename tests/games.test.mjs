@@ -8,6 +8,7 @@ const {
   matchBuild,
   matchDrop,
   matchSwap,
+  matchNeighbor,
   t2048Empty,
   t2048Slide,
   t2048Move,
@@ -160,6 +161,21 @@ test('消消乐下落只回报真正移动过的格子', () => {
     assert.equal(falls.get(`${r},0`), 2, `第 ${r} 行应落 2 行`);
   }
   assert.equal(falls.has('3,1'), false, '没动过的列不该有位移');
+});
+
+test('消消乐滑动方向能换算出相邻格', () => {
+  assert.deepEqual(matchNeighbor(3, 3, 'up'), { r: 2, c: 3 });
+  assert.deepEqual(matchNeighbor(3, 3, 'down'), { r: 4, c: 3 });
+  assert.deepEqual(matchNeighbor(3, 3, 'left'), { r: 3, c: 2 });
+  assert.deepEqual(matchNeighbor(3, 3, 'right'), { r: 3, c: 4 });
+});
+
+test('消消乐滑到盘外不交换', () => {
+  assert.equal(matchNeighbor(0, 0, 'up'), null);
+  assert.equal(matchNeighbor(0, 0, 'left'), null);
+  assert.equal(matchNeighbor(MATCH_N - 1, MATCH_N - 1, 'down'), null);
+  assert.equal(matchNeighbor(MATCH_N - 1, MATCH_N - 1, 'right'), null);
+  assert.equal(matchNeighbor(2, 2, 'diag'), null, '不认识的方位直接忽略');
 });
 
 test('消消乐满列掏空时整列下落的行数一致', () => {

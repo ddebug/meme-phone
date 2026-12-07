@@ -1272,6 +1272,16 @@ export function createShell(options) {
     'world-date': data => { ctx.world?.editStoryDate?.(data?.chat || ''); },
   };
 
+  /* 动作分发：页面 handle 先消费，再给全局 act，最后交回宿主 */
+  function dispatchAct(target, act, data, event) {
+    const entry = shell.stack[shell.stack.length - 1];
+    const app = entry ? apps[entry.view] : null;
+    if (app && typeof app.handle === 'function' && app.handle(ctx, act, data, event)) return true;
+    if (acts[act]) { acts[act](data, event); return true; }
+    if (typeof ctx.onGlobalAct === 'function' && ctx.onGlobalAct(act, data, event)) return true;
+    return false;
+  }
+
   root.addEventListener('click', event => {
     if (Date.now() < suppressClickUntil) {
       event.preventDefault();
@@ -1286,13 +1296,7 @@ export function createShell(options) {
     const act = target.dataset.act;
     /* 不可点的选项用 disabled 字段，不再按 data-value 前缀一刀切，避免把正常取值吞掉 */
     const data = Object.assign({}, target.dataset);
-    const entry = shell.stack[shell.stack.length - 1];
-    const app = entry ? apps[entry.view] : null;
-
-    /* 页面先处理，未消费再交给全局 */
-    if (app && typeof app.handle === 'function' && app.handle(ctx, act, data, event)) return;
-    if (acts[act]) { acts[act](data, event); return; }
-    if (typeof ctx.onGlobalAct === 'function' && ctx.onGlobalAct(act, data, event)) return;
+    dispatchAct(target, act, data, event);
   });
 
   /* 下拉框 / 输入框：原生控件只负责取值，动作仍走统一 handle */
@@ -1302,12 +1306,40 @@ export function createShell(options) {
     if (!['SELECT', 'INPUT', 'TEXTAREA'].includes(target.tagName)) return;
     const act = target.dataset.act;
     const data = Object.assign({}, target.dataset, { value: target.value });
-    const entry = shell.stack[shell.stack.length - 1];
-    const app = entry ? apps[entry.view] : null;
-    if (app && typeof app.handle === 'function' && app.handle(ctx, act, data, event)) return;
-    if (acts[act]) { acts[act](data, event); return; }
-    if (typeof ctx.onGlobalAct === 'function' && ctx.onGlobalAct(act, data, event)) return;
+    dispatchAct(target, act, data, event);
   });
+
+  /* 带 data-swipe 的元素：按下后按主导方向滑出阈值，就把方向当动作发出去。
+     棋盘类游戏（消消乐滑动交换）靠它，不必自己维护手势状态。 */
+  let swipeTap = null;
+  const SWIPE_MIN = 16;
+  root.addEventListener('pointerdown', event => {
+    const target = event.target.closest('[data-swipe]');
+    if (!target || !root.contains(target)) { swipeTap = null; return; }
+    swipeTap = { target, id: event.pointerId, x: event.clientX, y: event.clientY, moved: 0 };
+  });
+  root.addEventListener('pointermove', event => {
+    if (!swipeTap || event.pointerId !== swipeTap.id) return;
+    swipeTap.moved = Math.max(swipeTap.moved, Math.hypot(event.clientX - swipeTap.x, event.clientY - swipeTap.y));
+  });
+  const endSwipeTap = event => {
+    const tap = swipeTap;
+    if (!tap || event.pointerId !== tap.id) return;
+    swipeTap = null;
+    if (event.type !== 'pointerup') return;
+    const dx = event.clientX - tap.x;
+    const dy = event.clientY - tap.y;
+    if (Math.hypot(dx, dy) < SWIPE_MIN) return; // 手抖当点击，走原本的 click 分支
+    const dir = Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up');
+    /* 手指抬起浏览器还会补一次 click，别让同一颗宝石被当成点选 */
+    suppressClickUntil = Date.now() + 350;
+    const act = tap.target.dataset.swipe;
+    if (!act) return;
+    const data = Object.assign({}, tap.target.dataset, { dir });
+    dispatchAct(tap.target, act, data, event);
+  };
+  root.addEventListener('pointerup', endSwipeTap);
+  root.addEventListener('pointercancel', endSwipeTap);
 
   /* 顶部中间拖动手机壳：只在最上面一条区域响应，不影响页面里的滑动 */
   let phoneDrag = null;
@@ -1582,6 +1614,7 @@ export function createShell(options) {
       homeSwipe = null;
     }
     if (swipe) swipe = null;
+    swipeTap = null;
     clearTimeout(holdTimer);
     holdTimer = 0;
     holdTarget = null;

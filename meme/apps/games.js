@@ -101,6 +101,16 @@ function matchSwap(a, b) {
   board[b.r][b.c] = t;
 }
 
+/** 按滑动方向取相邻格；越界返回 null。 */
+function matchNeighbor(r, c, dir) {
+  const step = { up: [-1, 0], down: [1, 0], left: [0, -1], right: [0, 1] }[dir];
+  if (!step) return null;
+  const nr = r + step[0];
+  const nc = c + step[1];
+  if (nr < 0 || nr >= MATCH_ROWS || nc < 0 || nc >= MATCH_COLS) return null;
+  return { r: nr, c: nc };
+}
+
 /* 动效节奏：交换 130ms → 消除 170ms → 下落 210ms，一轮连锁约 0.5s */
 const MATCH_T = { swap: 130, pop: 170, drop: 270, bad: 180 };
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -183,6 +193,17 @@ async function matchPick(ctx, r, c) {
   ctx.rerender();
 }
 
+/** 滑动交换：从按下的那颗往滑动方向找邻格，等价于点选这两颗。 */
+async function matchSwipe(ctx, r, c, dir) {
+  const m = G.match;
+  if (m.busy) return;
+  const to = matchNeighbor(r, c, dir);
+  if (!to) return;
+  m.selected = null;
+  await matchPick(ctx, r, c);
+  await matchPick(ctx, to.r, to.c);
+}
+
 function matchReset() {
   const m = G.match;
   m.score = 0; m.selected = null; m.busy = false;
@@ -221,7 +242,7 @@ function matchRender(ctx) {
       }
       cells.push(`
         <button class="mp-gm-cell mp-gm-g${v}${sel ? ' is-sel' : ''}${cls}" style="${style}"
-          data-act="gm-pick" data-r="${r}" data-c="${c}" type="button" aria-label="宝石 ${r + 1}-${c + 1}"></button>`);
+          data-act="gm-pick" data-swipe="gm-swipe" data-r="${r}" data-c="${c}" type="button" aria-label="宝石 ${r + 1}-${c + 1}"></button>`);
     }
   }
   return `
@@ -236,7 +257,7 @@ function matchRender(ctx) {
         <button class="mp-mini-btn" data-act="gm-match-reset" type="button">重开</button>
       </div>
       <div class="mp-gm-board" style="grid-template-columns:repeat(${MATCH_COLS},1fr)">${cells.join('')}</div>
-      <p class="mp-gm-tip">点选一颗宝石，再点相邻宝石交换；三连及以上即可消除。</p>
+      <p class="mp-gm-tip">按住宝石朝相邻格滑动即可交换，也可以点两颗相邻的宝石；三连及以上消除。</p>
       <div class="mp-gm-note"><b>计分</b>每消除一颗宝石 10 分，连锁继续累加；无效交换不扣分。</div>
     </div>`;
 }
@@ -244,6 +265,10 @@ function matchRender(ctx) {
 function matchHandle(ctx, act, data) {
   if (act === 'gm-pick') {
     void matchPick(ctx, Number(data.r), Number(data.c));
+    return true;
+  }
+  if (act === 'gm-swipe') {
+    void matchSwipe(ctx, Number(data.r), Number(data.c), String(data.dir || ''));
     return true;
   }
   if (act === 'gm-match-reset') {
@@ -621,4 +646,4 @@ export const gamesSudokuApp = {
   handle: sdHandle,
 };
 
-export const __gamesTest = { G, matchFind, matchBuild, matchDrop, matchSwap, t2048Empty, t2048Slide, t2048Move, t2048CanMove, t2048Reset, sdIsValid, sdGenerate, sdConflicts, sdFilled, sdSolved };
+export const __gamesTest = { G, matchFind, matchBuild, matchDrop, matchSwap, matchNeighbor, t2048Empty, t2048Slide, t2048Move, t2048CanMove, t2048Reset, sdIsValid, sdGenerate, sdConflicts, sdFilled, sdSolved };

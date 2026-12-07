@@ -660,7 +660,8 @@
 /* 2048 */
 .mp-gm-t2048-board {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-rows: repeat(4, minmax(0, 1fr));
   gap: 8px;
   padding: 10px;
 }
@@ -670,6 +671,10 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  line-height: 1;
   font-weight: 700;
   font-size: calc(20px * var(--font-scale));
   font-weight: 800;

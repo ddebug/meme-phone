@@ -599,3 +599,5 @@ export const gamesSudokuApp = {
   render: sdRender,
   handle: sdHandle,
 };
+
+export const __gamesTest = { G, matchFind, matchBuild, matchDrop, matchSwap, t2048Empty, t2048Slide, t2048Move, t2048CanMove, t2048Reset, sdIsValid, sdGenerate, sdConflicts, sdFilled, sdSolved };

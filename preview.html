@@ -35893,10 +35893,13 @@ const gamesSudokuApp = {
   handle: sdHandle,
 };
 
+const __gamesTest = { G, matchFind, matchBuild, matchDrop, matchSwap, t2048Empty, t2048Slide, t2048Move, t2048CanMove, t2048Reset, sdIsValid, sdGenerate, sdConflicts, sdFilled, sdSolved };
+
 exports["gamesHubApp"] = gamesHubApp;
 exports["gamesMatchApp"] = gamesMatchApp;
 exports["games2048App"] = games2048App;
 exports["gamesSudokuApp"] = gamesSudokuApp;
+exports["__gamesTest"] = __gamesTest;
 };
 __mods["meme/history-context.js"] = function(module, exports, __req){
 /** Native, synchronous history selection. Never reads a sidecar or mutates state. */

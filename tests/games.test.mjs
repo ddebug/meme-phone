@@ -148,6 +148,31 @@ test('消消乐交换两格再换回来会复原', () => {
   assert.deepEqual(G.match.board, before);
 });
 
+test('消消乐下落只回报真正移动过的格子', () => {
+  fillMatchBoard();
+  // 第 0 列挖掉最底两行：上面 6 颗各落 2 行，补进来的 2 颗也从盘面上方落 2 行
+  G.match.board[6][0] = -1;
+  G.match.board[7][0] = -1;
+  const falls = matchDrop();
+
+  assert.equal(falls.size, 8, '只有第 0 列的 8 个格子有位移');
+  for (let r = 0; r < MATCH_N; r++) {
+    assert.equal(falls.get(`${r},0`), 2, `第 ${r} 行应落 2 行`);
+  }
+  assert.equal(falls.has('3,1'), false, '没动过的列不该有位移');
+});
+
+test('消消乐满列掏空时整列下落的行数一致', () => {
+  fillMatchBoard();
+  for (let r = 0; r < MATCH_N; r++) G.match.board[r][2] = -1;
+  const falls = matchDrop();
+
+  assert.equal(falls.size, 8);
+  for (let r = 0; r < MATCH_N; r++) {
+    assert.equal(falls.get(`${r},2`), MATCH_N, `第 ${r} 行应落满 8 行`);
+  }
+});
+
 test('消消乐下落会填满空格', () => {
   G.match.board = Array.from({ length: MATCH_N }, () => Array(MATCH_N).fill(-1));
   matchDrop();

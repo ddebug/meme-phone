@@ -67,15 +67,31 @@ function matchFind() {
   return mark;
 }
 
+/** 塌陷补位：返回每颗「真正移动过」的宝石落了几行，没动的和原地不动的不进表。 */
 function matchDrop() {
   const board = G.match.board;
+  const falls = new Map();
   for (let c = 0; c < MATCH_COLS; c++) {
-    const col = [];
-    for (let r = MATCH_ROWS - 1; r >= 0; r--) col.push(board[r][c]);
-    const kept = col.filter(v => v !== -1);
-    while (kept.length < MATCH_ROWS) kept.push(matchRand());
-    for (let r = 0; r < MATCH_ROWS; r++) board[MATCH_ROWS - 1 - r][c] = kept[r];
+    const entries = [];
+    for (let r = MATCH_ROWS - 1; r >= 0; r--) {
+      if (board[r][c] !== -1) entries.push({ v: board[r][c], from: r });
+    }
+    const missing = MATCH_ROWS - entries.length;
+    for (let k = 0; k < missing; k++) entries.push({ v: matchRand(), from: -1 });
+    // entries[0] 落在最底行；新宝石按从下往上的顺序从盘面上方 -1、-2…… 排进去
+    let stack = 0;
+    for (let i = 0; i < entries.length; i++) {
+      const row = MATCH_ROWS - 1 - i;
+      if (entries[i].from < 0) {
+        stack += 1;
+        entries[i].from = -stack;
+      }
+      board[row][c] = entries[i].v;
+      const fall = row - entries[i].from;
+      if (fall > 0) falls.set(`${row},${c}`, fall);
+    }
   }
+  return falls;
 }
 
 function matchSwap(a, b) {
@@ -108,8 +124,8 @@ async function matchCascadeAnimated(ctx) {
       const [r, c] = key.split(',').map(Number);
       m.board[r][c] = -1;
     });
-    matchDrop();
-    m.anim = { type: 'drop' };
+    const falls = matchDrop();
+    m.anim = { type: 'drop', falls };
     m.gain = 0;
     ctx.rerender();
     await sleep(MATCH_T.drop);
@@ -194,7 +210,12 @@ function matchRender(ctx) {
       } else if (anim?.type === 'pop' && anim.set.has(`${r},${c}`)) {
         cls = ' is-pop';
       } else if (anim?.type === 'drop') {
-        cls = ' is-drop';
+        // 只让真正挪了位置的格子播落子动画，剩下的原地不动，否则整盘会一起闪一下
+        const fall = anim.falls ? anim.falls.get(`${r},${c}`) : 0;
+        if (fall) {
+          cls = ' is-drop';
+          style += `;--fall:${fall}`;
+        }
       } else if (anim?.type === 'bad' && ((anim.a.r === r && anim.a.c === c) || (anim.b.r === r && anim.b.c === c))) {
         cls = ' is-bad';
       }

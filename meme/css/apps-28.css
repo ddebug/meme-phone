@@ -617,11 +617,13 @@
 }
 
 .mp-gm-cell.is-drop {
+  position: relative;
+  z-index: 1;
   animation: gm-drop .21s cubic-bezier(.22, 1.12, .36, 1) both;
-  animation-delay: calc(var(--row) * 14ms);
+  animation-delay: calc(var(--row) * 10ms);
 }
 @keyframes gm-drop {
-  from { transform: translateY(-145%); opacity: .12; }
+  from { transform: translateY(calc(var(--fall, 1) * (-100% - var(--gm-gap, 5px)))); opacity: .3; }
   70% { opacity: 1; }
   to { transform: translateY(0); opacity: 1; }
 }

@@ -37,6 +37,12 @@ function clone(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
+/* busy 是运行态，不该跟存档走：否则刷新后会把「生成中」原样带回来 */
+function withoutTransient(snapshot) {
+  if (snapshot?.draw && typeof snapshot.draw === 'object') delete snapshot.draw.busy;
+  return snapshot;
+}
+
 function genRevision() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
@@ -132,7 +138,7 @@ export function createStore(options = {}) {
       while (state && dirty) {
         const snapshotSeq = changeSeq;
         /* 落盘的是此刻的不可变快照：写入过程中 live state 再怎么改，也不会混进这一版请求。 */
-        const payload = { format: 'meme-phone', revision: genRevision(), meme: clone(state) };
+        const payload = { format: 'meme-phone', revision: genRevision(), meme: withoutTransient(clone(state)) };
         try {
           await writeRemote(payload);
           revision = payload.revision;
@@ -230,7 +236,7 @@ export function createStore(options = {}) {
 
     /** 导出当前内存状态；默认剔除接口 Key，includeKeys=true 才带上凭据。 */
     exportJson(includeKeys = false) {
-      const snapshot = includeKeys ? state : stripSecrets(state);
+      const snapshot = withoutTransient(includeKeys ? clone(state) : stripSecrets(state));
       return JSON.stringify(snapshot, null, 2);
     },
   };

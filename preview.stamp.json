@@ -9,7 +9,7 @@
     "meme/apps/chat.js": "87ec2a6719c2991023a7438c2b4921aacce6a27c6c3d46567d9da5c9ec6d2e0e",
     "meme/apps/contacts.js": "ff5ab35384b9504f4cf463ea21fa865aa07f285123b5ca166c6f9ea5b922b44d",
     "meme/apps/diary.js": "93d10a0a864124ca5a6bf1e1366df29252721bf7c1f4eae35fb33a2f72246c91",
-    "meme/apps/draw.js": "62edc0ffaafe67133cf7bac3dcc3594407e8c78a55cc9b46701d6dd616ffe992",
+    "meme/apps/draw.js": "121939bd52d010362e3c65875cbb202779164145c8d6a46cf20be3be5c8483b0",
     "meme/apps/favorites.js": "4f5922b16ec49a0cdaefefa8f5d583bf8425119a77300ade107c5ae1f872863e",
     "meme/apps/games.js": "680cd4b03fdd8ba92da7dc4bd49532b578e9dc4198e2dc3b0c01b0e179f0c567",
     "meme/apps/memory.js": "ffd00f487b40c5fbc23bee5f6e0ed0715a3900d8abfc715e819590033770185b",
@@ -59,7 +59,7 @@
     "meme/data.js": "13d2966c3443c16b6e5cb958590e5cb600875e7fe1ce2e0c061107261db5bd46",
     "meme/diary.js": "78c7347daa6d0d11c4e9d03c79d34572c60cd7136b369f8a5d26fc66b0965525",
     "meme/history-context.js": "4f24b50fba0d4447cc1f18304ba253b690e9f992bfdbc230243fe350a77f079d",
-    "meme/host.js": "cb2b611bd8d2e39f212755b8e30a9956acdae1cfc561c2bef6f32eae9241b267",
+    "meme/host.js": "2014f6e2f7521de6c22ca2cdb72cf4b38019d864f72daaed75899de43f87091c",
     "meme/icons.js": "2e68a2e8f77ba781e5a1969f335ca88683e36d4a15e5742ad59ca77d0d8f16f5",
     "meme/index.js": "d94e9a02f64cfb21df1862176a444f6cdc23e1e25e8e163daa7142dab0e0214d",
     "meme/legacy-world.js": "cf261b56eef81003b14785cec03c65b96066945ec79417ea10fb0356223b4281",
@@ -69,7 +69,7 @@
     "meme/room.js": "baaae4251e913a52ec3d411405e81e3d509b9953b9a20f31b1cc7724ae7e6dfe",
     "meme/shell.js": "ed663ea447bdca36516fba1e6a963f3d5c2289a2d19ea66b056e001d7a32604b",
     "meme/side-api.js": "669d4cef60389e14f988778659618def4757d8a64a2531d92559793601f80f39",
-    "meme/store.js": "8b89793e3191ee6974c87d381e4975badb439093a43bf7701288944f9f79ffde",
+    "meme/store.js": "b897e00683d976d59594bbf596f91431d21b780fd7dd5a3d161a36892dd3bfa8",
     "meme/theme-data.js": "d37c1bdb3fbcfb95ce4aa148020d93eadc9746b2c19befdaeade632fea2a8b60",
     "meme/world.js": "c4819e25be5c0810e5c263d8a4bed2975ea35288bf8d74894cb14eb4751975b0"
   }

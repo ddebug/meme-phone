@@ -15094,6 +15094,12 @@ function clone(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
+/* busy 是运行态，不该跟存档走：否则刷新后会把「生成中」原样带回来 */
+function withoutTransient(snapshot) {
+  if (snapshot?.draw && typeof snapshot.draw === 'object') delete snapshot.draw.busy;
+  return snapshot;
+}
+
 function genRevision() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
@@ -15189,7 +15195,7 @@ function createStore(options = {}) {
       while (state && dirty) {
         const snapshotSeq = changeSeq;
         /* 落盘的是此刻的不可变快照：写入过程中 live state 再怎么改，也不会混进这一版请求。 */
-        const payload = { format: 'meme-phone', revision: genRevision(), meme: clone(state) };
+        const payload = { format: 'meme-phone', revision: genRevision(), meme: withoutTransient(clone(state)) };
         try {
           await writeRemote(payload);
           revision = payload.revision;
@@ -15287,7 +15293,7 @@ function createStore(options = {}) {
 
     /** 导出当前内存状态；默认剔除接口 Key，includeKeys=true 才带上凭据。 */
     exportJson(includeKeys = false) {
-      const snapshot = includeKeys ? state : stripSecrets(state);
+      const snapshot = withoutTransient(includeKeys ? clone(state) : stripSecrets(state));
       return JSON.stringify(snapshot, null, 2);
     },
   };
@@ -16299,16 +16305,23 @@ const NAI_TIMEOUT_MS = 90_000;
 const REACH_TIMEOUT_MS = 6_000;
 
 /* 出网自检：只发一个 GET，6 秒没回就当这台设备连不上（被墙 / 没开代理） */
-async function checkImageReachability({ url, timeoutMs = REACH_TIMEOUT_MS } = {}) {
+async function checkImageReachability({ url, timeoutMs = REACH_TIMEOUT_MS, signal } = {}) {
   const base = String(url || '').trim().replace(/\/+$/, '');
   if (!base) return { ok: false, ms: 0, error: '接口地址是空的' };
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const cancel = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) cancel();
+    else signal.addEventListener('abort', cancel, { once: true });
+  }
   const started = Date.now();
   try {
     const res = await fetch(`${base}/`, { method: 'GET', cache: 'no-store', signal: controller.signal });
+    if (signal?.aborted) return { ok: false, ms: Date.now() - started, cancelled: true, error: '已取消' };
     return { ok: true, ms: Date.now() - started, status: res.status };
   } catch (error) {
+    if (signal?.aborted) return { ok: false, ms: Date.now() - started, cancelled: true, error: '已取消' };
     const timedOut = controller.signal.aborted;
     return {
       ok: false,
@@ -16318,7 +16331,29 @@ async function checkImageReachability({ url, timeoutMs = REACH_TIMEOUT_MS } = {}
     };
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener?.('abort', cancel);
   }
+}
+
+function cancelledError() {
+  const error = new Error('已取消生成');
+  error.cancelled = true;
+  return error;
+}
+
+/* fetch 的 abort 只管到响应头；读 body 再套一层，取消时立刻别等剩余数据 */
+function readBodyWithSignal(res, signal) {
+  const body = res.arrayBuffer();
+  if (!signal) return body;
+  if (signal.aborted) return Promise.reject(cancelledError());
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(cancelledError());
+    signal.addEventListener('abort', onAbort, { once: true });
+    body.then(
+      value => { signal.removeEventListener?.('abort', onAbort); resolve(value); },
+      error => { signal.removeEventListener?.('abort', onAbort); reject(error); },
+    );
+  });
 }
 
 function isNaiV5Model(model) {
@@ -16355,7 +16390,8 @@ async function novelaiImage({
 
   /* 先花最多 6 秒确认这台设备能不能出网，别让整页卡在「生成中」 */
   if (preflight) {
-    const reach = await checkImageReachability({ url: base });
+    const reach = await checkImageReachability({ url: base, signal });
+    if (reach.cancelled || signal?.aborted) throw cancelledError();
     if (!reach.ok) {
       const error = new Error(`连不上 ${base}：${reach.error}。这台设备直连 NovelAI 不通，先开代理/TUN，或把接口地址换成能出网的反向代理`);
       error.network = true;
@@ -16369,6 +16405,7 @@ async function novelaiImage({
 
   let result;
   for (let attempt = 1; ; attempt += 1) {
+    if (signal?.aborted) throw cancelledError();
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), NAI_TIMEOUT_MS);
     const cancel = () => controller.abort();
@@ -16386,11 +16423,7 @@ async function novelaiImage({
           signal: controller.signal,
         });
       } catch (error) {
-        if (signal?.aborted) {
-          const cancelled = new Error('已取消生成');
-          cancelled.cancelled = true;
-          throw cancelled;
-        }
+        if (signal?.aborted) throw cancelledError();
         if (controller.signal.aborted) {
           const timedOut = new Error(`NovelAI 生成超时（${Math.round(NAI_TIMEOUT_MS / 1000)}s），没收到图片`);
           timedOut.timeout = true;
@@ -16403,7 +16436,7 @@ async function novelaiImage({
       if (!res.ok) throw await naiHttpError(res);
 
       const decoded = await decodeImagePayload(
-        await res.arrayBuffer(),
+        await readBodyWithSignal(res, signal),
         res.headers.get('content-type') || '',
         'NovelAI',
       );
@@ -16417,7 +16450,7 @@ async function novelaiImage({
         retryAfterMs ?? 0,
       ), NAI_MAX_WAIT_MS);
       console.warn(`[meme-phone] NAI 请求失败，${Math.round(waitMs / 1000)}s 后重试（第 ${attempt}/${NAI_MAX_ATTEMPTS - 1} 次）`, error);
-      await naiDelay(waitMs);
+      await naiDelay(waitMs, signal);
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener?.('abort', cancel);
@@ -16456,8 +16489,20 @@ function naiShouldRetry(error, attempt) {
   return Boolean(error?.network);
 }
 
-function naiDelay(ms) {
-  return new Promise(resolve => setTimeout(resolve, ms));
+function naiDelay(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) { reject(cancelledError()); return; }
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      signal?.removeEventListener?.('abort', onAbort);
+    };
+    const onAbort = () => { finish(); reject(cancelledError()); };
+    const timer = setTimeout(() => { finish(); resolve(); }, ms);
+    signal?.addEventListener?.('abort', onAbort, { once: true });
+  });
 }
 
 /* V3 / Furry-3 走同步 ZIP 端点；V4 / V4.5 / V5 走事件流端点（msgpack 事件）。 */
@@ -28759,6 +28804,7 @@ let expandedPromptId = '';
 let writing = false;   // 副 API 正在改写提示词
 let drawTab = 'create'; // create 出图 / config 配接口与预设
 let genAbort = null;    // 当前出图请求，点按钮可以取消
+let genToken = 0;       // 每轮生成一个号，取消后旧请求的结果一律作废
 let lastFailure = '';   // 上一次出图失败的原因，停在页面上别只弹 toast
 
 const drawApp = {
@@ -28766,6 +28812,8 @@ const drawApp = {
 
   render(ctx) {
     const draw = ensure(ctx.state);
+    /* 存档里可能残留上一轮没来得及清的 busy（页面刷新/插件重载），没有在跑的请求就别装作在跑 */
+    if (draw.busy && !genAbort) draw.busy = false;
     const cfg = draw.config;
     const image = ctx.state.settings.image;
     const apiPresets = image.presets || [];
@@ -29583,7 +29631,15 @@ const drawApp = {
 
     if (act === 'draw-run' || act === 'draw-again') {
       if (draw.busy) {
-        genAbort?.abort();
+        /* 先让界面退出「生成中」，再去断请求：请求卡在系统层不结束也不能拖着页面 */
+        const pending = genAbort;
+        genToken += 1;
+        genAbort = null;
+        draw.busy = false;
+        lastFailure = '';
+        try { pending?.abort(); } catch { /* 已经结束的请求不用管 */ }
+        ctx.save();
+        ctx.rerender();
         ctx.toast('已取消这次生成');
         return true;
       }
@@ -29595,8 +29651,9 @@ const drawApp = {
         return true;
       }
       const controller = new AbortController();
+      const token = ++genToken;
       genAbort = controller;
-      run(ctx, prompt, { signal: controller.signal }).catch(error => ctx.toast(error.message || '生成失败'));
+      run(ctx, prompt, { signal: controller.signal, token }).catch(error => ctx.toast(error.message || '生成失败'));
       return true;
     }
 
@@ -29613,7 +29670,7 @@ const drawApp = {
 
 /* --------------------------------------------------------------- 出图 */
 
-async function run(ctx, prompt, { signal } = {}) {
+async function run(ctx, prompt, { signal, token } = {}) {
   const draw = ensure(ctx.state);
   const cfg = draw.config;
   const preset = draw.presets[draw.presetIdx] || draw.presets[0];
@@ -29621,11 +29678,13 @@ async function run(ctx, prompt, { signal } = {}) {
   const seed = Number(cfg.seed) || Math.floor(Math.random() * 4294967295);
   const positive = [preset.pos || QUALITY, prompt].filter(Boolean).join(', ');
   const negative = [preset.neg || DEFAULT_NEG].join(', ');
+  /* 取消或已经开了下一轮：这轮的结果一个字都不许写回页面 */
+  const mine = () => token === undefined || token === genToken;
 
   lastFailure = '';
   draw.busy = true;
-  ctx.rerender();
   try {
+    ctx.rerender();
     let entry = null;
     let failure = '';
     const ep = imageEndpoint(ctx.state);
@@ -29648,12 +29707,14 @@ async function run(ctx, prompt, { signal } = {}) {
           signal,
           preflight: ep.engine === 'novelai',
         });
+        if (!mine() || signal?.aborted) return;
         if (result?.url) {
           entry = { id: newId('img'), prompt, seed, url: result.url, at: Date.now(), width: size.w, height: size.h };
         } else {
           failure = '出图接口没有返回图片';
         }
       } catch (error) {
+        if (!mine() || signal?.aborted || error?.cancelled) return;
         failure = error?.message || '出图失败';
       }
     } else {
@@ -29676,10 +29737,12 @@ async function run(ctx, prompt, { signal } = {}) {
     draw.history.unshift(entry);
     draw.history = draw.history.slice(0, 18);
   } finally {
-    draw.busy = false;
-    genAbort = null;
-    ctx.save();
-    ctx.rerender();
+    if (mine()) {
+      draw.busy = false;
+      genAbort = null;
+      ctx.save();
+      ctx.rerender();
+    }
   }
 }
 

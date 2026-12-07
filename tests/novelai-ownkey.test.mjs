@@ -149,3 +149,35 @@ test('取消生成会中止请求，不再重试', async () => {
   await assert.rejects(pending, /已取消生成/);
   assert.equal(calls, 1);
 });
+
+test('自检阶段点取消也立刻结束，不发 POST', async () => {
+  let posts = 0;
+  globalThis.fetch = (url, options = {}) => new Promise((resolve, reject) => {
+    if ((options.method || 'GET') === 'POST') posts += 1;
+    options.signal.addEventListener('abort', () => reject(new Error('aborted')));
+  });
+  const controller = new AbortController();
+  const pending = novelaiImage({
+    url: 'https://image.novelai.net', key: 'k', model: 'nai-diffusion-4-full',
+    width: 64, height: 64, prompt: 'x', preflight: true, signal: controller.signal,
+  });
+  setTimeout(() => controller.abort(), 10);
+  await assert.rejects(pending, /已取消生成/);
+  assert.equal(posts, 0);
+});
+
+test('响应头到了但图没传完，取消也能马上结束', async () => {
+  globalThis.fetch = async () => ({
+    ok: true,
+    headers: new Headers({ 'content-type': 'image/png' }),
+    arrayBuffer: () => new Promise(() => {}),
+    text: async () => '',
+  });
+  const controller = new AbortController();
+  const pending = novelaiImage({
+    url: 'https://image.novelai.net', key: 'k', model: 'nai-diffusion-4-full',
+    width: 64, height: 64, prompt: 'x', signal: controller.signal,
+  });
+  setTimeout(() => controller.abort(), 10);
+  await assert.rejects(pending, /已取消生成/);
+});

@@ -392,6 +392,7 @@ let expandedPromptId = '';
 let writing = false;   // 副 API 正在改写提示词
 let drawTab = 'create'; // create 出图 / config 配接口与预设
 let genAbort = null;    // 当前出图请求，点按钮可以取消
+let genToken = 0;       // 每轮生成一个号，取消后旧请求的结果一律作废
 let lastFailure = '';   // 上一次出图失败的原因，停在页面上别只弹 toast
 
 export const drawApp = {
@@ -399,6 +400,8 @@ export const drawApp = {
 
   render(ctx) {
     const draw = ensure(ctx.state);
+    /* 存档里可能残留上一轮没来得及清的 busy（页面刷新/插件重载），没有在跑的请求就别装作在跑 */
+    if (draw.busy && !genAbort) draw.busy = false;
     const cfg = draw.config;
     const image = ctx.state.settings.image;
     const apiPresets = image.presets || [];
@@ -1216,7 +1219,15 @@ export const drawApp = {
 
     if (act === 'draw-run' || act === 'draw-again') {
       if (draw.busy) {
-        genAbort?.abort();
+        /* 先让界面退出「生成中」，再去断请求：请求卡在系统层不结束也不能拖着页面 */
+        const pending = genAbort;
+        genToken += 1;
+        genAbort = null;
+        draw.busy = false;
+        lastFailure = '';
+        try { pending?.abort(); } catch { /* 已经结束的请求不用管 */ }
+        ctx.save();
+        ctx.rerender();
         ctx.toast('已取消这次生成');
         return true;
       }
@@ -1228,8 +1239,9 @@ export const drawApp = {
         return true;
       }
       const controller = new AbortController();
+      const token = ++genToken;
       genAbort = controller;
-      run(ctx, prompt, { signal: controller.signal }).catch(error => ctx.toast(error.message || '生成失败'));
+      run(ctx, prompt, { signal: controller.signal, token }).catch(error => ctx.toast(error.message || '生成失败'));
       return true;
     }
 
@@ -1246,7 +1258,7 @@ export const drawApp = {
 
 /* --------------------------------------------------------------- 出图 */
 
-async function run(ctx, prompt, { signal } = {}) {
+async function run(ctx, prompt, { signal, token } = {}) {
   const draw = ensure(ctx.state);
   const cfg = draw.config;
   const preset = draw.presets[draw.presetIdx] || draw.presets[0];
@@ -1254,11 +1266,13 @@ async function run(ctx, prompt, { signal } = {}) {
   const seed = Number(cfg.seed) || Math.floor(Math.random() * 4294967295);
   const positive = [preset.pos || QUALITY, prompt].filter(Boolean).join(', ');
   const negative = [preset.neg || DEFAULT_NEG].join(', ');
+  /* 取消或已经开了下一轮：这轮的结果一个字都不许写回页面 */
+  const mine = () => token === undefined || token === genToken;
 
   lastFailure = '';
   draw.busy = true;
-  ctx.rerender();
   try {
+    ctx.rerender();
     let entry = null;
     let failure = '';
     const ep = imageEndpoint(ctx.state);
@@ -1281,12 +1295,14 @@ async function run(ctx, prompt, { signal } = {}) {
           signal,
           preflight: ep.engine === 'novelai',
         });
+        if (!mine() || signal?.aborted) return;
         if (result?.url) {
           entry = { id: newId('img'), prompt, seed, url: result.url, at: Date.now(), width: size.w, height: size.h };
         } else {
           failure = '出图接口没有返回图片';
         }
       } catch (error) {
+        if (!mine() || signal?.aborted || error?.cancelled) return;
         failure = error?.message || '出图失败';
       }
     } else {
@@ -1309,9 +1325,11 @@ async function run(ctx, prompt, { signal } = {}) {
     draw.history.unshift(entry);
     draw.history = draw.history.slice(0, 18);
   } finally {
-    draw.busy = false;
-    genAbort = null;
-    ctx.save();
-    ctx.rerender();
+    if (mine()) {
+      draw.busy = false;
+      genAbort = null;
+      ctx.save();
+      ctx.rerender();
+    }
   }
 }

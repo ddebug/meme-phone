@@ -310,14 +310,14 @@ function threadHero(ctx, contact, chat, status, latestDate, busy) {
       </div>
       ${text
         ? `<div class="mp-diary-hero-text">${esc(text)}</div>`
-        : `<div class="mp-diary-empty">${skipped ? `这一天只有 ${count} 条聊天，${DIARY_SKIP_THRESHOLD} 条以内不整理。` : count ? `这一天有 ${count} 条聊天，还没有整理成日记。` : '这一天没有聊天记录。'}</div>`}
-      <div class="mp-diary-meta"><span>上下文：${esc(mode)}</span><span>原文约 ${originalTokens} tk${summaryTokens ? ` · 日记约 ${summaryTokens} tk` : ''}</span></div>
+        : `<div class="mp-diary-empty">${skipped ? `这天聊天不到 ${DIARY_SKIP_THRESHOLD} 条，先不整理。` : count ? '这一天还没有整理成日记。' : '这一天没有聊天记录。'}</div>`}
+      <div class="mp-diary-meta"><span>上下文：${esc(mode)}</span><span>原文约 ${originalTokens} tk · 日记${summaryTokens ? `约 ${summaryTokens} tk` : '还没写'}</span></div>
       <div style="display:flex;gap:6px;margin-top:11px;flex-wrap:wrap">
         <button class="mp-btn" data-act="td-generate-one" data-contact="${esc(contact.id)}" data-date="${date}" type="button"${busy || skipped ? ' disabled' : ''}>${icon('spark')}${busy ? '正在整理…' : text ? '重写这一天' : '整理这一天'}</button>
         ${entry ? `<label class="mp-td-inline-check"><input type="checkbox" data-act="td-use-original" data-contact="${esc(contact.id)}" data-date="${date}"${entry.useOriginal ? ' checked' : ''}> 本日上下文用原文</label>` : ''}
         ${entry ? `<button class="mp-btn ghost" data-act="td-delete" data-contact="${esc(contact.id)}" data-date="${date}" type="button">${icon('trash')}<span>删日记</span></button>` : ''}
       </div>
-      ${status?.messages?.length ? `<details class="mp-td-original"><summary>查看当天原文（${count} 条）</summary>${status.messages.map(message => `<div>${esc(originalLine(ctx.state, contact, message))}</div>`).join('')}</details>` : ''}
+      ${status?.messages?.length ? `<details class="mp-td-original"><summary>查看当天原文</summary>${status.messages.map(message => `<div>${esc(originalLine(ctx.state, contact, message))}</div>`).join('')}</details>` : ''}
     </div>`;
 }
 
@@ -583,6 +583,14 @@ function handleThreadDiary(ctx, act, data, event) {
     invalidateContextPreview(ctx, chat.id);
     ctx.rerender();
     ctx.toast('日记已删除，原始聊天保留');
+    return true;
+  }
+  if (act === 'td-generate-one') {
+    requestThreadGeneration(ctx, contactId, [String(data.date || st.sel)]);
+    return true;
+  }
+  if (act === 'td-generate-pending') {
+    requestThreadGeneration(ctx, contactId, diaryDayStatuses(state, chat).filter(diaryNeedsWrite).map(item => item.date));
     return true;
   }
   if (act === 'td-generate-run') {

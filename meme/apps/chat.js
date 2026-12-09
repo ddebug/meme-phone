@@ -803,11 +803,12 @@ function threadBody(ctx, chatId) {
       }
       continue;
     }
+    const me = message.from === 'me';
     if (startGroup) {
-      blocks.push(`<div class="mp-time">${timeText(message.at)}</div>`);
+      /* 自己发的消息把时间放在气泡下面，不再单独插一条居中时间，避免同一个时间出现两次 */
+      if (!me) blocks.push(`<div class="mp-time">${timeText(message.at)}</div>`);
       lastAt = message.at;
     }
-    const me = message.from === 'me';
     const speaker = message.speaker ? contactById(state, message.speaker) : null;
     const mind = me ? '' : mindForMessage(chat, message);
     const picked = selecting ? selecting.ids.includes(message.id) : false;
@@ -846,7 +847,7 @@ function threadBody(ctx, chatId) {
             ${message.proactive ? '<span class="mp-tag-proactive">主动开口</span>' : ''}
             ${subToggle}
             ${speaker ? `<span>${esc(speaker.name)}</span>` : ''}
-            <span>${startGroup ? '' : timeText(message.at)}${message.edited ? ' · 已编辑' : ''}</span>
+            <span>${startGroup && !me ? '' : timeText(message.at)}${message.edited ? ' · 已编辑' : ''}</span>
           </div>
         </div>
       </div>`);

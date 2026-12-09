@@ -133,6 +133,15 @@ export function diaryHasText(item) {
   return Boolean(String(item?.entry?.text || '').trim());
 }
 
+/** 翻到某个月时落在哪一天：优先这个月最后有聊天的一天，没有就选 1 号。 */
+export function diaryMonthSelection(statuses, month) {
+  const dates = (Array.isArray(statuses) ? statuses : [])
+    .map(item => String(item?.date || ''))
+    .filter(date => date.startsWith(`${month}-`))
+    .sort();
+  return dates.length ? dates[dates.length - 1] : `${month}-01`;
+}
+
 export function diaryNeedsWrite(item) {
   return item?.status !== 'skipped' && !diaryHasText(item);
 }

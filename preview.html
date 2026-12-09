@@ -14523,6 +14523,15 @@ function diaryHasText(item) {
   return Boolean(String(item?.entry?.text || '').trim());
 }
 
+/** 翻到某个月时落在哪一天：优先这个月最后有聊天的一天，没有就选 1 号。 */
+function diaryMonthSelection(statuses, month) {
+  const dates = (Array.isArray(statuses) ? statuses : [])
+    .map(item => String(item?.date || ''))
+    .filter(date => date.startsWith(`${month}-`))
+    .sort();
+  return dates.length ? dates[dates.length - 1] : `${month}-01`;
+}
+
 function diaryNeedsWrite(item) {
   return item?.status !== 'skipped' && !diaryHasText(item);
 }
@@ -14618,6 +14627,7 @@ exports["diaryEntryTail"] = diaryEntryTail;
 exports["diaryEntryMismatch"] = diaryEntryMismatch;
 exports["diaryDayStatuses"] = diaryDayStatuses;
 exports["diaryHasText"] = diaryHasText;
+exports["diaryMonthSelection"] = diaryMonthSelection;
 exports["diaryNeedsWrite"] = diaryNeedsWrite;
 exports["diaryContextMode"] = diaryContextMode;
 exports["parseDiaryResponse"] = parseDiaryResponse;
@@ -26403,7 +26413,7 @@ const { icon } = __req("meme/icons.js");
 const { chatById, chatFor, contactById, dayKey, DEFAULT_DIARY_PROMPT, DIARY_SKIP_THRESHOLD } = __req("meme/data.js");
 const { esc } = __req("meme/shell.js");
 const {
-  diaryContextMessages, diaryContextMode, diaryDayGroups, diaryDayStatuses, diaryFingerprint, diaryNeedsWrite,
+  diaryContextMode, diaryDayGroups, diaryDayStatuses, diaryFingerprint, diaryMonthSelection, diaryNeedsWrite,
   diaryParamsFingerprint, diaryRoleEntries, parseDiaryResponse, removeDiaryEntry, saveDiaryEntry, setDiaryUseOriginal,
 } = __req("meme/diary.js");
 const { diaryTranscriptForMessages, estimateTokens, serializeMessage } = __req("meme/reply-context.js");
@@ -26624,9 +26634,8 @@ function threadState(ctx, contactId) {
   ctx.shell.threadDiary = ctx.shell.threadDiary || {};
   const store = ctx.shell.threadDiary;
   if (!store[contactId] || typeof store[contactId] !== 'object') {
-    store[contactId] = { month: monthKey(new Date()), sel: dayKey(new Date()), selected: new Set() };
+    store[contactId] = { month: monthKey(new Date()), sel: dayKey(new Date()), ready: false };
   }
-  if (!(store[contactId].selected instanceof Set)) store[contactId].selected = new Set();
   return store[contactId];
 }
 
@@ -26717,61 +26726,6 @@ function threadHero(ctx, contact, chat, status, latestDate, busy) {
     </div>`;
 }
 
-function threadDayRows(ctx, contactId, chat, statuses, latestDate, busy) {
-  const st = threadState(ctx, contactId);
-  const available = new Set(statuses.filter(item => item.status !== 'skipped').map(item => item.date));
-  st.selected = new Set([...st.selected].filter(date => available.has(date)));
-  const pending = statuses.filter(diaryNeedsWrite);
-  const overwritable = statuses.filter(item => String(item.entry?.text || '').trim());
-  const selectedDates = [...st.selected].filter(date => available.has(date)).sort();
-  const sentText = selectedDates.length
-    ? diaryTranscriptForMessages(
-      ctx.state,
-      chat,
-      diaryContextMessages(chat, selectedDates, ctx.state.diary?.pastOnly !== false),
-      { replaceSummarized: true, rawDates: selectedDates },
-    )
-    : '';
-  const rows = statuses.slice().reverse().map(item => {
-    const entry = item.entry;
-    const text = String(entry?.text || '').trim();
-    const mode = diaryContextMode(ctx.state, chat, item.date, entry, item.messages, latestDate);
-    const stateLabel = item.status === 'skipped' ? `${DIARY_SKIP_THRESHOLD} 条以内` : item.status === 'summarized' ? '已整理' : '待整理';
-    const originalTokens = formatTokens(diaryTranscriptForMessages(ctx.state, chat, item.messages));
-    const summaryTokens = text ? formatTokens(text) : '';
-    const disabled = busy || item.status === 'skipped';
-    return `
-      <div class="mp-td-row${st.selected.has(item.date) ? ' is-selected' : ''}">
-        ${item.status === 'skipped'
-          ? '<span class="mp-td-check-hit is-disabled" aria-hidden="true"><span class="mp-td-check-mark"></span></span>'
-          : `<label class="mp-td-check-hit" aria-label="选择 ${item.date}">
-          <input class="mp-td-check" type="checkbox" data-act="td-select" data-contact="${esc(contactId)}" data-date="${item.date}"${st.selected.has(item.date) ? ' checked' : ''}>
-          <span class="mp-td-check-mark" aria-hidden="true"></span>
-        </label>`}
-        <div class="mp-td-main">
-          <div class="mp-td-title">${Number(item.date.slice(5, 7))}月${Number(item.date.slice(8, 10))}日 <span class="mp-td-badge ${item.status}">${stateLabel}</span></div>
-          <div class="mp-td-sub">${item.messageCount} 条 · ${esc(mode)} · 原文约 ${originalTokens} tk${summaryTokens ? ` · 日记约 ${summaryTokens} tk` : ''}</div>
-        </div>
-        <button class="mp-btn ghost" data-act="td-generate-one" data-contact="${esc(contactId)}" data-date="${item.date}" type="button"${disabled ? ' disabled' : ''}>${busy ? '整理中…' : text ? '重写' : '整理'}</button>
-      </div>`;
-  }).join('');
-  return `
-    <div class="mp-group-label" style="margin-top:16px">按日期整理</div>
-    <div class="mp-td-actions">
-      <button class="mp-btn" data-act="td-generate-selected" data-contact="${esc(contactId)}" type="button"${busy ? ' disabled' : ''}>${icon('spark')}整理勾选（${st.selected.size} 天）</button>
-      <button class="mp-btn ghost" data-act="td-generate-pending" data-contact="${esc(contactId)}" type="button"${busy || !pending.length ? ' disabled' : ''}>全部待整理（${pending.length} 天）</button>
-      <button class="mp-btn ghost" data-act="td-generate-all" data-contact="${esc(contactId)}" type="button"${busy || !overwritable.length ? ' disabled' : ''}>全部重写${overwritable.length ? `（${overwritable.length} 天）` : ''}</button>
-    </div>
-    <div class="mp-td-selection-bar">
-      <span>已选 <b>${st.selected.size}</b> 天${st.selected.size ? ` · 聊天约 ${formatTokens(sentText)} tk` : ''}</span>
-      ${st.selected.size
-        ? `<button class="mp-td-link" data-act="td-clear-selected" data-contact="${esc(contactId)}" type="button">清空勾选</button>`
-        : '<span class="mp-td-selection-hint">点日期左边的方框可以多选</span>'}
-    </div>
-    <div class="mp-td-note">选中的日期共用一次模型请求。自动整理会跳过 ${DIARY_SKIP_THRESHOLD} 条以内的日期；「全部重写」只处理已经写过正文的日期。</div>
-    <div class="mp-td-list">${rows || '<div class="mp-empty">这个角色还没有聊天记录。</div>'}</div>`;
-}
-
 function renderThreadPage(ctx, contactId) {
   const state = ctx.state;
   const contact = contactById(state, contactId);
@@ -26781,12 +26735,15 @@ function renderThreadPage(ctx, contactId) {
   const st = threadState(ctx, contactId);
   const statuses = diaryDayStatuses(state, chat);
   const latestDate = statuses.length ? statuses[statuses.length - 1].date : '';
-  if (!statuses.some(item => item.date === st.sel) && statuses.length) {
+  /* 第一次进门才跳到最近一天；之后翻月份、点空日期都按用户选的来，不被拽回去。 */
+  if (statuses.length && !st.ready) {
     st.sel = latestDate;
-    if (st.month !== latestDate.slice(0, 7)) st.month = latestDate.slice(0, 7);
+    st.month = latestDate.slice(0, 7);
+    st.ready = true;
   }
   const selected = statuses.find(item => item.date === st.sel) || null;
   const busy = ctx.shell.threadDiaryBusy === contactId;
+  const pendingCount = statuses.filter(diaryNeedsWrite).length;
   if (!statuses.length) {
     return `
       <div class="mp-page-body">
@@ -26803,7 +26760,7 @@ function renderThreadPage(ctx, contactId) {
       ${threadSettingsBox(ctx, contactId)}
       <div class="mp-td-toolbar">
         <button class="mp-btn ghost" data-act="td-prompt" data-contact="${esc(contactId)}" type="button">${icon('brush')}日记提示词</button>
-        <span class="mp-td-toolbar-note">${statuses.filter(diaryNeedsWrite).length} 天待整理</span>
+        <button class="mp-btn ghost" data-act="td-generate-pending" data-contact="${esc(contactId)}" type="button"${busy || !pendingCount ? ' disabled' : ''}>${icon('spark')}全部待整理${pendingCount ? `（${pendingCount} 天）` : ''}</button>
       </div>
       <div class="mp-month-bar">
         <button class="mp-icon-btn" data-act="td-prev" data-contact="${esc(contactId)}" type="button" aria-label="上个月">${icon('back')}</button>
@@ -26812,7 +26769,6 @@ function renderThreadPage(ctx, contactId) {
       </div>
       ${threadCalendar(ctx, contactId, statuses)}
       ${threadHero(ctx, contact, chat, selected, latestDate, busy)}
-      ${threadDayRows(ctx, contactId, chat, statuses, latestDate, busy)}
     </div>`;
 }
 
@@ -26852,7 +26808,6 @@ async function runThreadGeneration(ctx, contactId, dates) {
       });
     }
     state.diary.lastGenerated = new Date().toISOString();
-    threadState(ctx, contactId).selected.clear();
     ctx.save();
     invalidateContextPreview(ctx, chat.id);
     ctx.toast(`整理好了 ${parsed.length} 天`);
@@ -26899,19 +26854,15 @@ function handleThreadDiary(ctx, act, data, event) {
   if (act === 'td-prev' || act === 'td-next') {
     const target = parseMonth(st.month);
     target.setMonth(target.getMonth() + (act === 'td-prev' ? -1 : 1));
-    st.month = monthKey(target);
-    st.sel = dayKey(target);
+    const month = monthKey(target);
+    st.month = month;
+    st.sel = diaryMonthSelection(diaryDayStatuses(state, chat), month);
+    st.ready = true;
     ctx.rerender();
     return true;
   }
   if (act === 'td-day') {
     st.sel = String(data.day || st.sel);
-    ctx.rerender();
-    return true;
-  }
-  if (act === 'td-select') {
-    const date = String(data.date || '');
-    if (event?.target?.checked) st.selected.add(date); else st.selected.delete(date);
     ctx.rerender();
     return true;
   }
@@ -27037,33 +26988,6 @@ function handleThreadDiary(ctx, act, data, event) {
     invalidateContextPreview(ctx, chat.id);
     ctx.rerender();
     ctx.toast('日记已删除，原始聊天保留');
-    return true;
-  }
-  if (act === 'td-clear-selected') {
-    st.selected.clear();
-    ctx.rerender();
-    ctx.toast('已清空勾选');
-    return true;
-  }
-  if (act === 'td-generate-all') {
-    const dates = diaryDayStatuses(state, chat)
-      .filter(item => String(item.entry?.text || '').trim())
-      .map(item => item.date);
-    if (!dates.length) { ctx.toast('还没有可重写的日记'); return true; }
-    requestThreadGeneration(ctx, contactId, dates);
-    return true;
-  }
-  if (act === 'td-generate-one') {
-    requestThreadGeneration(ctx, contactId, [String(data.date || st.sel)]);
-    return true;
-  }
-  if (act === 'td-generate-selected') {
-    if (!st.selected.size) { ctx.toast('先点日期左边的方框选几天'); return true; }
-    requestThreadGeneration(ctx, contactId, [...st.selected]);
-    return true;
-  }
-  if (act === 'td-generate-pending') {
-    requestThreadGeneration(ctx, contactId, diaryDayStatuses(state, chat).filter(diaryNeedsWrite).map(item => item.date));
     return true;
   }
   if (act === 'td-generate-run') {

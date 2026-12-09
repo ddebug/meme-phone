@@ -16,6 +16,7 @@ import {
   setDiaryUseOriginal,
   diaryContextMode,
   diaryEntryIsCurrent,
+  diaryMonthSelection,
 } from '../meme/diary.js';
 import { DIARY_SKIP_THRESHOLD, normalize, demoState } from '../meme/data.js';
 import { historyTranscript, estimateTokens, requestStats, buildReplyMessages, diaryTranscriptForMessages } from '../meme/reply-context.js';
@@ -357,6 +358,17 @@ test('日记转写：同一分钟连着的消息只打一次时分', () => {
   assert.ok(text.includes('12:00 沈砚：第一句'));
   assert.ok(text.includes('\n沈砚：第二句'));
   assert.ok(text.includes('12:01 沈砚：第三句'));
+});
+
+test('日记翻月落在该月最后有聊天的一天，没聊天就落 1 号', () => {
+  const statuses = [
+    { date: '2026-11-03' },
+    { date: '2026-11-20' },
+    { date: '2026-12-02' },
+  ];
+  assert.equal(diaryMonthSelection(statuses, '2026-11'), '2026-11-20');
+  assert.equal(diaryMonthSelection(statuses, '2026-10'), '2026-10-01');
+  assert.equal(diaryMonthSelection([], '2026-09'), '2026-09-01');
 });
 
 test('没有原文指纹的旧日记也替换；日记写成之后的新消息照发', () => {

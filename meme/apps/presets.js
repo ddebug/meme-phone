@@ -6,7 +6,7 @@
 
 import { icon } from '../icons.js';
 import { esc } from '../shell.js';
-import { newId, replyPresetsOf, replyPresetFor, normalizeReplyContext, normalizeReplyItems, normalizeReplyGroups, replyGroupIdFor, positionalReplyGroups, defaultReplyItems, REPLY_CONTEXT_SPECS, chatsOf, REPLY_INSTRUCTION_ID, withReplyInstruction } from '../data.js';
+import { newId, replyPresetsOf, replyPresetFor, normalizeReplyContext, normalizeReplyItems, normalizeReplyGroups, replyGroupIdFor, positionalReplyGroups, defaultReplyPreset, REPLY_CONTEXT_SPECS, chatsOf, REPLY_INSTRUCTION_ID, withReplyInstruction } from '../data.js';
 import { tavernQuietPrompt } from '../host.js';
 
 let editingId = '';
@@ -883,7 +883,8 @@ export const replyPresetApp = {
     }
 
     if (act === 'reply-item-reset') {
-      const defaults = defaultReplyItems();
+      const fallback = defaultReplyPreset();
+      const defaults = fallback.items;
       const currentMain = promptItems(preset).find(item => item.id === REPLY_INSTRUCTION_ID);
       const currentText = currentMain?.content || String(preset.text || '').trim();
       const contextCount = defaults.filter(item => item.kind === 'context').length;
@@ -897,13 +898,14 @@ export const replyPresetApp = {
       ctx.openSheet({
         kind: 'pick',
         title: '恢复默认条目',
-        note: `会恢复 ${defaults.length} 条完整默认条目（含 ${contextCount} 条上下文注入）；回复指令作为普通条目保留`,
+        note: `会恢复 ${defaults.length} 条完整默认条目（含 ${contextCount} 条上下文注入）和默认分组；回复指令作为普通条目保留`,
         items: [{ label: '恢复默认条目', value: 'reset', icon: 'refresh', danger: true }],
         onPick: value => {
           if (value !== 'reset') return;
           preset.items = nextItems;
           preset.text = '';
-          preset.context = normalizeReplyContext({});
+          preset.context = normalizeReplyContext(fallback.context);
+          preset.groups = fallback.groups;
           resetPreview();
           ctx.save();
           ctx.rerender();

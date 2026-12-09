@@ -2,8 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { emptyState, chatFor, pushMessage, normalizeReplyItems, REPLY_LEAD_ID } from '../meme/data.js';
-import { REPLY_LEAD_PROMPT } from '../meme/preset-defaults.js';
+import { REPLY_LEAD_PROMPT, DEFAULT_REPLY_PRESET } from '../meme/preset-defaults.js';
 import { buildReplyMessages, proactiveLead } from '../meme/reply-context.js';
+
+const defaultLead = DEFAULT_REPLY_PRESET.items.find(item => item.id === REPLY_LEAD_ID)?.content || '';
 
 function fixture() {
   const state = emptyState();
@@ -12,15 +14,15 @@ function fixture() {
   return { state, chat, contact: state.contacts.c1, preset: state.settings.reply.presets[0] };
 }
 
-test('场景提示是预设里的普通条目，内容带 {{char}} 占位符', () => {
+test('场景提示是预设里的普通条目，正文与导出预设一致', () => {
   const { preset } = fixture();
   const lead = preset.items.find(item => item.id === REPLY_LEAD_ID);
   assert.ok(lead, '默认预设包含场景提示条目');
   assert.equal(lead.label, '场景提示');
-  assert.equal(lead.content, REPLY_LEAD_PROMPT);
-  assert.ok(lead.content.includes('{{char}}'));
+  assert.equal(lead.content, defaultLead);
   assert.equal(lead.editable, true);
-  assert.equal(lead.deletable, false);
+  const defaultLeadItem = DEFAULT_REPLY_PRESET.items.find(item => item.id === REPLY_LEAD_ID);
+  assert.equal(lead.deletable, defaultLeadItem.deletable);
   assert.equal(preset.items[0].id, REPLY_LEAD_ID, '场景提示排在第一条');
 });
 
@@ -29,7 +31,7 @@ test('普通回复的场景提示来自条目，联系人名字替换 {{char}}',
   pushMessage(state, chat.id, { from: 'me', text: '在吗' });
   const { messages } = await buildReplyMessages(state, chat, contact, { memoryText: '' });
   assert.equal(messages[0].source, '场景提示');
-  assert.equal(messages[0].content, '你在扮演「沈砚」，用手机自然聊天。按当前回复预设的格式组织这一轮回复，可以分多个气泡，不限于一条；只扮演当前角色。');
+  assert.equal(messages[0].content, defaultLead.replaceAll('{{char}}', contact.name));
   assert.equal(messages.filter(message => message.source === '场景提示').length, 1);
 });
 

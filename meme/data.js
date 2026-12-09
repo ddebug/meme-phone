@@ -5,7 +5,7 @@
  * 数据结构刻意保持扁平，避免旧版那种「十个模块共享一个巨型对象、谁都改它」的局面。
  */
 
-import { FULL_REPLY_ITEM_DEFS, LEGACY_SINGLE_REPLY_FORMAT, LEGACY_NATURAL_REPLY_INSTRUCTION, LEGACY_MIND_PROMPT, LEGACY_TURN_MIND_PROMPT, LEGACY_PER_BUBBLE_MIND_PROMPT, MIND_PROMPT, NATURAL_REPLY_INSTRUCTION, MULTI_BUBBLE_REPLY_FORMAT, DEFAULT_PROACTIVE_PROMPT, PROACTIVE_PROMPT_MAX_LENGTH, REPLY_LEAD_PROMPT, BEHAVIOR_PROMPT_ITEMS, THEATER_PROMPT_ITEMS, THEATER_PROTOCOL_ITEM, TIME_NOTE_PROMPT, EMOJI_NOTE_PROMPT } from './preset-defaults.js';
+import { FULL_REPLY_ITEM_DEFS, LEGACY_SINGLE_REPLY_FORMAT, LEGACY_NATURAL_REPLY_INSTRUCTION, LEGACY_MIND_PROMPT, LEGACY_TURN_MIND_PROMPT, LEGACY_PER_BUBBLE_MIND_PROMPT, MIND_PROMPT, NATURAL_REPLY_INSTRUCTION, MULTI_BUBBLE_REPLY_FORMAT, DEFAULT_PROACTIVE_PROMPT, PROACTIVE_PROMPT_MAX_LENGTH, REPLY_LEAD_PROMPT, BEHAVIOR_PROMPT_ITEMS, THEATER_PROMPT_ITEMS, THEATER_PROTOCOL_ITEM, TIME_NOTE_PROMPT, EMOJI_NOTE_PROMPT, DEFAULT_REPLY_PRESET } from './preset-defaults.js';
 import { normalizeBehavior, behaviorPreview } from './behavior.js';
 
 export const SCHEMA_VERSION = 3;
@@ -521,6 +521,19 @@ export function normalizeReplyItems(raw, rawContext) {
   return items.sort((a, b) => a.order - b.order).map((item, index) => ({ ...item, order: index }));
 }
 
+/** 当前内置「自然发消息」：深拷贝完整预设，避免不同存档共用同一份对象。 */
+export function defaultReplyPreset() {
+  const preset = JSON.parse(JSON.stringify(DEFAULT_REPLY_PRESET));
+  return {
+    id: String(preset.id || 'reply_natural'),
+    name: String(preset.name || '自然发消息'),
+    text: String(preset.text || ''),
+    context: normalizeReplyContext(preset.context),
+    groups: normalizeReplyGroups(preset.groups),
+    items: normalizeReplyItems(preset.items, preset.context),
+  };
+}
+
 export function emptyState() {
   return {
     version: SCHEMA_VERSION,
@@ -569,15 +582,7 @@ export function emptyState() {
       /* 回复预设：真正告诉模型「这通聊天该怎么说话」的一段指令 */
       reply: {
         activeId: 'reply_natural',
-        presets: [
-          {
-            id: 'reply_natural', name: '自然发消息',
-            text: '',
-            context: { ...DEFAULT_REPLY_CONTEXT },
-            groups: DEFAULT_REPLY_GROUPS.map(group => ({ ...group })),
-            items: withReplyInstruction(defaultReplyItems(), NATURAL_REPLY_INSTRUCTION, 2.5),
-          },
-        ],
+        presets: [defaultReplyPreset()],
       },
       api: {
         activeChat: '', activeImage: '', presets: [

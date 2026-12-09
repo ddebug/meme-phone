@@ -147,7 +147,7 @@ function previewHtml(preset) {
     </div>`;
 }
 
-function openItemForm(ctx, preset, itemId = '', scope = 'chat', groupId = '') {
+function openItemForm(ctx, preset, itemId = '', groupId = '') {
   const items = promptItems(preset);
   const index = itemId ? items.findIndex(item => item.id === itemId) : -1;
   const item = index >= 0 ? items[index] : null;
@@ -156,7 +156,7 @@ function openItemForm(ctx, preset, itemId = '', scope = 'chat', groupId = '') {
     return;
   }
   const groups = positionalReplyGroups(items, preset.groups);
-  const defaultKind = item?.kind || (scope === 'app' ? 'app' : 'chat');
+  const defaultKind = item?.kind === 'app' ? 'app' : 'chat';
   const rawDefaultGroup = String(item?.group || groupId || '');
   const defaultGroup = groups.some(group => group.id === rawDefaultGroup)
     ? rawDefaultGroup
@@ -168,11 +168,6 @@ function openItemForm(ctx, preset, itemId = '', scope = 'chat', groupId = '') {
     confirm: item ? '保存' : '添加',
     fields: [
       { name: 'label', type: 'text', label: '名称', value: item?.label || '', placeholder: '比如：聊天任务、行为要求', maxLength: 30 },
-      { name: 'kind', type: 'select', label: '类型', value: defaultKind, options: [
-        { value: 'chat', label: '聊天行为（聊天软件）' },
-        { value: 'app', label: '其他软件' },
-      ] },
-      { name: 'app', type: 'text', label: '软件名', value: item?.app || '', placeholder: '日历 / 外卖 / 音乐 / 购物', maxLength: 20, hint: '类型选“其他软件”时才填，聊天条目留空' },
       { name: 'role', type: 'select', label: '角色', value: item?.role || 'system', options: [
         { value: 'system', label: '系统（system）' },
         { value: 'user', label: '用户（user）' },
@@ -185,16 +180,17 @@ function openItemForm(ctx, preset, itemId = '', scope = 'chat', groupId = '') {
       const groups = positionalReplyGroups(next, preset.groups);
       const pickedGroup = groups.some(group => group.id === String(defaultGroup))
         ? String(defaultGroup)
-        : replyGroupIdFor({ kind: values.kind === 'app' ? 'app' : 'chat' }, groups);
+        : replyGroupIdFor({ kind: defaultKind }, groups);
       const groupItems = next.filter(row => row.group === pickedGroup);
       const lastOrder = groupItems.length
         ? Math.max(...groupItems.map(row => Number(row.order) || 0))
         : next.length;
+      const nextKind = defaultKind;
       const nextItem = {
         id: item?.id || newId('item'),
         label: String(values.label || '').trim().slice(0, 30) || '自定义条目',
-        kind: values.kind === 'app' ? 'app' : 'chat',
-        app: values.kind === 'app' ? String(values.app || '').trim().slice(0, 20) : '',
+        kind: nextKind,
+        app: nextKind === 'app' ? String(item?.app || '').trim().slice(0, 20) : '',
         role: ['system', 'user', 'assistant'].includes(values.role) ? values.role : 'system',
         content: String(values.content || '').trim().slice(0, 4000),
         enabled: item?.enabled !== false,
@@ -267,10 +263,19 @@ function exportPresets(ctx) {
 }
 
 /** 单套导出：与整库导出共用同一 serializer。 */
+export function presetExportPayload(preset) {
+  return {
+    version: 1,
+    kind: 'meme-phone-reply-preset',
+    ...serializePreset(preset),
+  };
+}
+
 function exportCurrentPreset(ctx, preset) {
-  const payload = serializePreset(preset);
-  downloadJson(payload, `meme-phone-preset-${preset.id || Date.now()}.json`);
-  ctx.toast(`已导出「${preset.name || '当前预设'}」`);
+  const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+  const safeName = String(preset.name || '').trim().replace(/[\\/:*?"<>|\s]+/g, '-').slice(0, 20) || 'preset';
+  downloadJson(presetExportPayload(preset), `meme-phone-preset-${safeName}-${stamp}.json`);
+  ctx.toast(`「${preset.name || '当前预设'}」已导出`);
 }
 
 export function normalizeImportedPreset(item, index, seen) {
@@ -636,7 +641,7 @@ export const replyPresetApp = {
           <button class="mp-preset-group-title" data-act="reply-group-open" data-group="${esc(group.id)}" type="button">
             <span>${esc(group.name)}</span><small>${group.items.length} 条${group.start ? range : ' · 未使用'}</small>${icon('chevron')}
           </button>
-          ${group.kind === 'context' ? '' : `<button class="mp-icon-btn" data-act="reply-item-add" data-group="${esc(group.id)}" data-scope="${group.kind === 'app' ? 'app' : 'chat'}" type="button" aria-label="往「${esc(group.name)}」加一条">${icon('plus')}</button>`}
+          ${group.kind === 'context' ? '' : `<button class="mp-icon-btn" data-act="reply-item-add" data-group="${esc(group.id)}" type="button" aria-label="往「${esc(group.name)}」加一条">${icon('plus')}</button>`}
         </div>
         <div class="mp-group mp-preset-list" data-group="${esc(group.id)}">${rows}</div>`;
     }).join('');
@@ -670,6 +675,16 @@ export const replyPresetApp = {
             <span class="mp-api-value">${esc(preset.name || '没填')}</span>
             ${icon('chevron')}
           </button>`}
+        </div>
+
+        <div class="mp-group" style="margin-top:8px">
+          <button class="mp-row" data-act="reply-export-one" type="button">
+            <span class="mp-row-main">
+              <span class="mp-row-name">导出当前预设</span>
+              <span class="mp-row-sub">存成 json；把这套条目、开关和分组原样带走</span>
+            </span>
+            ${icon('upload')}
+          </button>
         </div>
 
         <div class="mp-group-head" style="margin-top:16px">
@@ -715,7 +730,7 @@ export const replyPresetApp = {
         </div>
 
         <div class="mp-api-note" style="margin-top:14px">
-          「回复指令」是列表里的普通条目，可以像其他条目一样编辑、开关、拖动排序；聊天行为会按列表顺序接在它后面，其他软件条目单独存着，不会混进聊天回复。单个聊天可以在聊天设置里单独选一套。
+          「回复指令」是列表里的普通条目，可以像其他条目一样编辑、开关、拖动排序；后面的条目按列表顺序接在它后面。单个聊天可以在聊天设置里单独选一套。
         </div>
       </div>`;
   },
@@ -902,27 +917,10 @@ export const replyPresetApp = {
       if (data.group) {
         const groups = normalizeReplyGroups(preset.groups);
         const group = groups.find(item => item.id === String(data.group));
-        const scope = String(data.scope || (group?.kind === 'app' ? 'app' : 'chat'));
-        openItemForm(ctx, preset, '', scope === 'app' ? 'app' : 'chat', group?.id || '');
+        openItemForm(ctx, preset, '', group?.id || '');
         return true;
       }
-      if (data.scope === 'chat' || data.scope === 'app') {
-        openItemForm(ctx, preset, '', data.scope);
-        return true;
-      }
-      ctx.openSheet({
-        kind: 'pick',
-        title: '加一类条目',
-        note: '聊天行为只影响聊天回复；其他软件只给日历、外卖、音乐这类页面用',
-        items: [
-          { label: '聊天行为条目', value: 'chat', icon: 'chat', note: '聊天软件里的说法和习惯' },
-          { label: '其他软件条目', value: 'app', icon: 'plan', note: '日历、外卖、音乐之类的提示' },
-        ],
-        onPick: value => {
-          if (value !== 'chat' && value !== 'app') return;
-          setTimeout(() => openItemForm(ctx, preset, '', value), 0);
-        },
-      });
+      openItemForm(ctx, preset, '');
       return true;
     }
 

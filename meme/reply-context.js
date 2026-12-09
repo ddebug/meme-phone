@@ -9,7 +9,7 @@ import { readWorldBook } from './host.js';
 import { buildMemoryContext } from './memory.js';
 import { behaviorContextText } from './behavior.js';
 import { diaryDayGroups, diaryEntryIsCurrent } from './diary.js';
-import { formatCompactHistory } from './history-context.js';
+import { formatCompactHistory, formatHistoryTime } from './history-context.js';
 import { isWorldChat } from './world.js';
 
 /* ------------------------------------------------------------ 请求统计 */
@@ -619,12 +619,20 @@ export async function buildReplyMessages(state, chat, contact, options = {}) {
   const pendingMessages = options.omitPending ? [] : pendingAll;
   const pendingIds = new Set(pendingAll.map(message => String(message.id)));
   const pendingParts = pendingMessages.map(serializeMessage).filter(Boolean);
-  const pendingUserText = pendingParts.length
+  const pendingUserBody = pendingParts.length
     ? (pendingParts.length > 1 ? pendingParts.map((part, index) => `〔${index + 1}〕${part}`).join('\n') : pendingParts[0])
     : (chat && !options.omitLastUser && !options.proactive && lastMessage
       && !lastMessage.excluded && !omitIds.has(String(lastMessage.id))
       ? serializeMessage(lastMessage)
       : '');
+  /* 最后一条聊天也带上发送时间，和历史记录同一个格式；否则模型只能看到 〔1〕〔2〕 的编号。 */
+  const lastTurnAt = pendingMessages.length
+    ? pendingMessages[pendingMessages.length - 1]?.at
+    : lastMessage?.at;
+  const lastTurnTime = Number.isFinite(Number(lastTurnAt))
+    ? formatHistoryTime(lastTurnAt, null, true)
+    : '';
+  const pendingUserText = pendingUserBody ? `${lastTurnTime}${pendingUserBody}` : '';
   const pendingExtraChars = 0;
 
   for (const item of items) {

@@ -39,28 +39,31 @@ test('C2：历史先过滤 system/撤回/excluded，再按条数取最近 N 条'
 
 test('C2：历史记录与最后一条聊天不与历史记录重复注入', async () => {
   const state = demoState();
+  const at = Date.now() - 60_000;
   const { chat, contact } = seedChat(state, [
-    { id: 'h1', from: 'them', kind: 'text', text: '前面的话' },
-    { id: 'h2', from: 'me', kind: 'text', text: '最后一句在吗' },
+    { id: 'h1', from: 'them', kind: 'text', text: '前面的话', at: at - 60_000 },
+    { id: 'h2', from: 'me', kind: 'text', text: '最后一句在吗', at },
   ]);
   const result = await buildReplyMessages(state, chat, contact, { memoryText: '' });
   const hits = result.messages.filter(message => String(message.content).includes('最后一句在吗'));
   assert.equal(hits.length, 1);
   assert.equal(hits[0].source, '最后一条聊天');
+  assert.match(hits[0].content, /^[^：]+：\[\d{2,4}-\d{2}-\d{2} \d{2}:\d{2}\] /);
 });
 
 test('C3：多条待回消息合并成一次请求，历史里不再重复出现', async () => {
   const state = demoState();
+  const at = Date.now() - 60_000;
   const { chat, contact } = seedChat(state, [
-    { id: 'h1', from: 'them', kind: 'text', text: '前面的话' },
-    { id: 'p1', from: 'me', kind: 'text', text: '第一句', pending: true },
-    { id: 'p2', from: 'me', kind: 'text', text: '第二句', pending: true },
-    { id: 'p3', from: 'me', kind: 'text', text: '第三句', pending: true },
+    { id: 'h1', from: 'them', kind: 'text', text: '前面的话', at: at - 60_000 },
+    { id: 'p1', from: 'me', kind: 'text', text: '第一句', pending: true, at },
+    { id: 'p2', from: 'me', kind: 'text', text: '第二句', pending: true, at },
+    { id: 'p3', from: 'me', kind: 'text', text: '第三句', pending: true, at },
   ]);
   const result = await buildReplyMessages(state, chat, contact, { memoryText: '' });
   const turn = result.messages.filter(message => message.source === '最后一条聊天');
   assert.equal(turn.length, 1);
-  assert.ok(turn[0].content.includes('第一句'));
+  assert.match(turn[0].content, /\[\d{2,4}-\d{2}-\d{2} \d{2}:\d{2}\] 〔1〕第一句/);
   assert.ok(turn[0].content.includes('第二句'));
   assert.ok(turn[0].content.includes('第三句'));
   assert.ok(turn[0].content.includes('〔3〕'));

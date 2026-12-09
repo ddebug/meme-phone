@@ -288,6 +288,7 @@ export function createShell(options) {
     stack: [],
     sheet: null,
     sheetAnimated: false,
+    closed: false,
     toastTimer: 0,
     live: { inputValue: '', focus: false, tvRail: false },
     /* 是否有输入控件正聚焦：打字弹起软键盘期间为 true，用来忽略键盘造成的视口收缩 */
@@ -316,7 +317,15 @@ export function createShell(options) {
     /* 提示条就地更新，不整页重绘：不会打断正在输入的字、选区、弹层和滚动位置 */
     toast: (message) => { shell.toastMessage = message; showToast(message); scheduleToastClear(); },
     openSheet: (sheet) => { shell.sheetAnimated = false; shell.sheet = sheet; render(); },
-    closeSheet: () => { shell.sheet = null; shell.sheetAnimated = false; render(); },
+    closeSheet: () => {
+      const sheet = shell.sheet;
+      shell.sheet = null;
+      shell.sheetAnimated = false;
+      if (typeof sheet?.onClose === 'function') {
+        try { sheet.onClose(); } catch { /* 关闭回调不该挡住关弹层 */ }
+      }
+      render();
+    },
     icon: ico,
     esc,
     TINT,
@@ -733,6 +742,25 @@ export function createShell(options) {
           <div style="display:flex;gap:8px;margin-top:9px">
             <button class="mp-sheet-cancel" data-act="sheet-close" type="button" style="margin-top:0;flex:1">取消</button>
             <button class="mp-sheet-cancel" data-act="sheet-text-ok" type="button" style="margin-top:0;flex:1.4;background:linear-gradient(150deg,#9583f2,#7f6ce9);color:#fff;box-shadow:0 8px 18px rgba(140,116,224,.26)">${esc(sheet.confirm || '存下来')}</button>
+          </div>
+        </div>`;
+    }
+
+    if (sheet.kind === 'confirm') {
+      let content = '';
+      try {
+        content = typeof sheet.render === 'function' ? String(sheet.render()) : String(sheet.body || '');
+      } catch (error) {
+        content = '<div class="mp-empty">这次请求的内容暂时展开不了。</div>';
+      }
+      return `
+        <div class="mp-mask${still}" data-act="sheet-confirm-no"></div>
+        <div class="mp-sheet mp-sheet-confirm${still}" role="dialog" aria-modal="true">
+          ${sheet.title ? `<div class="mp-sheet-title">${esc(sheet.title)}</div>` : ''}
+          <div class="mp-sheet-confirm-body">${content}</div>
+          <div class="mp-sheet-confirm-actions">
+            <button class="mp-sheet-cancel" data-act="sheet-confirm-no" type="button">取消</button>
+            <button class="mp-sheet-cancel mp-sheet-confirm-go" data-act="sheet-confirm-yes" type="button">${esc(sheet.confirm || '确认发送')}</button>
           </div>
         </div>`;
     }
@@ -1184,6 +1212,20 @@ export function createShell(options) {
     'home': () => { shell.live = { inputValue: '', focus: false }; ctx.home(); },
     'back': () => { if (shell.sheet) ctx.closeSheet(); else ctx.back(); },
     'sheet-close': () => ctx.closeSheet(),
+    'sheet-confirm-yes': () => {
+      const sheet = shell.sheet;
+      shell.sheet = null;
+      shell.sheetAnimated = false;
+      try { sheet?.onConfirm?.(); } catch { /* 回调失败也要把弹层关掉 */ }
+      render();
+    },
+    'sheet-confirm-no': () => {
+      const sheet = shell.sheet;
+      shell.sheet = null;
+      shell.sheetAnimated = false;
+      try { sheet?.onCancel?.(); } catch { /* 同上 */ }
+      render();
+    },
     /* 窄屏下平行时空的「场」侧栏默认收着，这颗按钮把它拉开 */
     'tv-rail': () => {
       shell.live.tvRail = !shell.live.tvRail;
@@ -1760,6 +1802,8 @@ export function createShell(options) {
     render,
     /* 回前台 / 手动调用：按真实视口重排并把界面重绘一次 */
     resume: resumeFromAway,
+    /* 关手机前先把还开着的弹层走一遍 onClose（发送前确认靠它按取消收尾） */
+    closeSheet: () => { if (shell.sheet) ctx.closeSheet(); },
     /* 关手机时把挂在 window / document 上的监听和计时器一起收掉，反复开关不累积 */
     destroy() {
       clearInterval(timer);

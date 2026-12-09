@@ -36,6 +36,9 @@ test('取消后界面立刻退出生成中，不等卡住的请求回来', async
     const ctx = readyCtx();
     assert.equal(drawApp.handle(ctx, 'draw-run', {}, null), true);
     assert.match(ctx.html, /生成中… 点一下取消/);
+    /* 等请求真的发出去（中间还有一层发送前确认的异步放行），再点取消 */
+    await sleep(10);
+    assert.equal(ctx.state.draw.busy, true);
 
     assert.equal(drawApp.handle(ctx, 'draw-run', {}, null), true);
     assert.doesNotMatch(ctx.html, /生成中/);

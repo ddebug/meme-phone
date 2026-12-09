@@ -1249,6 +1249,7 @@ async function runGeneration(ctx, chat, contact, options = {}) {
   let sections = [];
   let kindOut = '';
   let error = '';
+  let cancelled = false;
   try {
     if (kind === 'proactive') {
       const text = await ctx.ai.proactive(ctx, chat, contact, pick(poolFor(contact)), { signal: task.abort?.signal });
@@ -1267,7 +1268,8 @@ async function runGeneration(ctx, chat, contact, options = {}) {
       kindOut = String(result?.kind || '');
     }
   } catch (err) {
-    error = err?.message || '模型没接通，先在设置里选一个 API';
+    if (err?.cancelled) cancelled = true;
+    else error = err?.message || '模型没接通，先在设置里选一个 API';
   }
 
   if (!generationValid(ctx, task, chat.id)) {
@@ -1277,6 +1279,14 @@ async function runGeneration(ctx, chat, contact, options = {}) {
   }
   setTyping(ctx, chat, false);
   finishGeneration(chat.id);
+
+  if (cancelled) {
+    /* 用户自己点了取消：不算失败，不写失败轮，待回消息留着下次再发。 */
+    ctx.toast('已取消这次发送');
+    ctx.rerender();
+    scrollToBottom(ctx);
+    return;
+  }
 
   if (error) {
     /* 保留用户消息与草稿；失败轮记录下来，可原地重试，不重复追加用户原话。 */
@@ -2200,7 +2210,7 @@ export const threadApp = {
           ctx.rerender();
           ctx.toast('译文放上来了');
         })
-        .catch(error => ctx.toast(error?.message || '这条没翻出来'));
+        .catch(error => ctx.toast(error?.cancelled ? '已取消翻译' : (error?.message || '这条没翻出来')));
       return true;
     }
 

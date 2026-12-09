@@ -6,7 +6,8 @@
 import { createStore } from './store.js';
 import { normalize, emptyState, demoState, syncTavernContacts, chatFor, chatsOf, llmPresetFor, replyContextFor, replyPresetFor, pushMessage, extrasEnabledFor, theaterKindFor, splitTheaterBlocks, dayKey, theatersOf, setContactAvatar, behaviorAllowed } from './data.js';
 import { createShell, applyWall, applyLook } from './shell.js';
-import { readTavernCharacters, readCharacterBooks, setWorldEntryEnabled, readWorldBookNames, readUserAvatar, readTavernPersonas, readTavernCards, writeTavernPersona, readTavernApi, listTavernModels, generate, probeHost, countTextTokens, readLatestTavernChat, readOpenTavernChat } from './host.js';
+import { readTavernCharacters, readCharacterBooks, setWorldEntryEnabled, readWorldBookNames, readUserAvatar, readTavernPersonas, readTavernCards, writeTavernPersona, readTavernApi, listTavernModels, generate, probeHost, countTextTokens, readLatestTavernChat, readOpenTavernChat, setOutgoingConfirm } from './host.js';
+import { confirmOutgoingRequest } from './request-confirm.js';
 import { chatApp, worldChatApp, threadApp, threadSettingsApp } from './apps/chat.js';
 import { favoritesApp } from './apps/favorites.js';
 import { photoApp } from './apps/photo.js';
@@ -239,7 +240,7 @@ function makeAi(getState) {
     async reply(context, chat, contact, demoReply, options = {}) {
       const state = getState();
       const { built, wantsTheater, theaterKind } = await compose(chat, contact, options);
-      const result = await generate({ messages: built.messages, demoReply, preset: llmPresetFor(state, chat), demo: demoMode, signal: options.signal });
+      const result = await generate({ messages: built.messages, demoReply, preset: llmPresetFor(state, chat), demo: demoMode, signal: options.signal, label: '聊天回复' });
       if (result.error) throw new Error(result.error);
       const content = wantsTheater ? splitTheaterBlocks(result.text, contact?.name).text : result.text;
       const bubbles = parseBehaviorReply(content, {
@@ -269,6 +270,7 @@ function makeAi(getState) {
         demoReply: source,
         preset: llmPresetFor(state, null),
         demo: demoMode,
+        label: '翻译',
       });
       if (result.error) throw new Error(result.error);
       const out = String(result.text || '').trim();
@@ -337,7 +339,7 @@ function makeAi(getState) {
     async proactive(context, chat, contact, demoReply, options = {}) {
       const state = getState();
       const { built } = await compose(chat, contact, { proactive: true });
-      const result = await generate({ messages: built.messages, demoReply, preset: llmPresetFor(state, chat), demo: demoMode, signal: options.signal });
+      const result = await generate({ messages: built.messages, demoReply, preset: llmPresetFor(state, chat), demo: demoMode, signal: options.signal, label: '主动开口' });
       if (result.error) throw new Error(result.error);
       return result.text;
     },
@@ -356,7 +358,7 @@ function makeAi(getState) {
         '{"chats":[{"peer":"名字","tag":"家人/朋友/同事/群聊","group":false,"unread":0,"msgs":[{"me":false,"text":"一句话","at":"21:04"}]}],"contacts":[{"name":"","note":""}],"moments":[{"text":"","at":"21:04","likes":3,"comments":[{"who":"","text":""}]}],"schedule":{"week":[{"when":"11月13日 周五","time":"20:00","title":"","note":""}],"month":[{"when":"11月20日","time":"下午","title":"","note":""}],"year":[{"when":"明年春天","title":"","note":""}]}}',
         'chats 4 条（每条 4~6 句，me 表示是不是 TA 自己说的），contacts 6 条，moments 3 条，schedule 的 week/month/year 各 3 条。',
       ].filter(Boolean).join('\n');
-      const result = await generate({ prompt, demoReply: JSON.stringify(local), preset: llmPresetFor(state, null), demo: demoMode });
+      const result = await generate({ prompt, demoReply: JSON.stringify(local), preset: llmPresetFor(state, null), demo: demoMode, label: '查 TA 的手机' });
       if (result.error) return local;
       const text = String(result.text || '');
       const start = text.indexOf('{');
@@ -438,6 +440,7 @@ function makeAi(getState) {
         demoReply: '今天没什么特别的。\n只是在便利店的灯下坐了一会儿，风从门口进来，吹动了货架上的塑料帘子。\n回去的路上想起白天没回的那条消息，觉得有点迟了。',
         preset: llmPresetFor(state, chat),
         demo: demoMode,
+        label: '日记',
       });
       if (result.error) return '';
       return result.text;
@@ -488,7 +491,7 @@ function makeAi(getState) {
         },
       ];
       const demoText = JSON.stringify({ entries: dates.map(date => ({ date, content: `${date}\n今天聊了很多，先把这些记下来。` })) });
-      const result = await generate({ messages, demoReply: demoText, preset: llmPresetFor(state, chat), demo: demoMode });
+      const result = await generate({ messages, demoReply: demoText, preset: llmPresetFor(state, chat), demo: demoMode, label: '日记批处理' });
       if (result.error) throw new Error(result.error);
       return result.text;
     },
@@ -738,6 +741,8 @@ export async function openMemePhone(options = {}) {
   };
 
   shellApi = createShell({ root: rootEl, ctx, apps: APPS, desktopApps: DESKTOP_APPS, dockApps: DOCK_APPS });
+  /* 所有真正出站的模型请求都先过一遍发送前确认；关掉开关或没有界面时自动放行。 */
+  setOutgoingConfirm(payload => confirmOutgoingRequest(ctx, payload));
 
   /* 同层小手机是独立的第二个聊天 App；在酒馆里打开手机时直接落到当前聊天那一条。 */
   installWorld(ctx);
@@ -1031,6 +1036,10 @@ export function closeMemePhone() {
   }
   docChangeTarget = null;
   docChangeHandler = null;
+  /* 先让确认弹层按「取消」收尾，再摘掉全局钩子；否则关手机时等确认的请求会一直悬着 */
+  if (shellApi?.shell) shellApi.shell.closed = true;
+  try { shellApi?.closeSheet?.(); } catch { /* 弹层已经没了就直接往下走 */ }
+  setOutgoingConfirm(null);
   shellApi?.destroy();
   try { unlockHostScroll(); } catch { /* 还原失败不影响关闭 */ }
   rootEl.remove();

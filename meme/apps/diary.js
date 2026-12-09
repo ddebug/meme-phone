@@ -212,9 +212,9 @@ function handleDiary(ctx, act, data, event) {
         ctx.toast('写好了');
         ctx.rerender();
       })
-      .catch(() => {
+      .catch(error => {
         ctx.shell.diaryBusy = '';
-        ctx.toast('写日记失败');
+        ctx.toast(error?.cancelled ? '已取消，这一天没写' : '写日记失败');
         ctx.rerender();
       });
     return true;
@@ -462,7 +462,7 @@ async function runThreadGeneration(ctx, contactId, dates) {
     invalidateContextPreview(ctx, chat.id);
     ctx.toast(`整理好了 ${parsed.length} 天`);
   } catch (error) {
-    ctx.toast(error?.message || '日记生成失败');
+    ctx.toast(error?.cancelled ? '已取消，这次没整理' : (error?.message || '日记生成失败'));
   } finally {
     ctx.shell.threadDiaryBusy = '';
     ctx.rerender();

@@ -3121,6 +3121,145 @@ body {
   box-shadow: inset 0 0 0 1px var(--line);
 }
 
+/* 发送前确认：正文区自己滚，按钮固定在底部 */
+.mp-sheet-confirm {
+  padding: 14px 12px 11px;
+}
+.mp-sheet-confirm-body {
+  margin-top: 2px;
+  min-width: 0;
+}
+.mp-sheet-confirm-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+.mp-sheet-confirm-actions .mp-sheet-cancel {
+  margin-top: 0;
+  flex: 1;
+}
+.mp-sheet-confirm-go {
+  flex: 1.5 !important;
+  background: linear-gradient(150deg, #9583f2, #7f6ce9) !important;
+  color: #fff !important;
+  box-shadow: 0 8px 18px rgba(140, 116, 224, .26) !important;
+}
+.mp-req-sum {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 9px;
+  padding: 2px 3px 6px;
+  color: var(--text-3);
+  font-size: calc(11px * var(--font-scale));
+}
+.mp-req-count { color: var(--text); font-weight: 600; }
+.mp-req-total {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(140, 116, 224, .12);
+  color: #6d5bd0;
+  font-weight: 600;
+}
+.mp-req-model {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-3);
+}
+.mp-req-provider,
+.mp-req-note,
+.mp-req-foot {
+  padding: 0 3px;
+  color: var(--text-4);
+  font-size: calc(10px * var(--font-scale));
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.mp-req-note {
+  margin-top: 4px;
+  color: var(--text-3);
+}
+.mp-req-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 8px;
+}
+.mp-req-field {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  background: rgba(120, 110, 160, .06);
+  font-size: calc(10.5px * var(--font-scale));
+}
+.mp-req-field span { flex: none; color: var(--text-4); }
+.mp-req-field b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-2);
+  font-weight: 600;
+}
+.mp-req-list {
+  display: grid;
+  gap: 7px;
+  margin-top: 8px;
+  max-height: min(52vh, 430px);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding-right: 2px;
+}
+.mp-req-msg {
+  padding: 8px 9px;
+  border-radius: 11px;
+  background: rgba(120, 110, 160, .055);
+  box-shadow: inset 0 0 0 1px rgba(120, 110, 160, .07);
+}
+.mp-req-msg-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 4px;
+  font-size: calc(10px * var(--font-scale));
+  color: var(--text-4);
+}
+.mp-req-role {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(120, 110, 160, .1);
+  color: var(--text-3);
+  font-weight: 600;
+}
+.mp-req-role.is-user { background: rgba(127, 108, 233, .13); color: #6d5bd0; }
+.mp-req-role.is-assistant { background: rgba(64, 158, 132, .12); color: #2f7d66; }
+.mp-req-src {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 55%;
+}
+.mp-req-tk { margin-left: auto; flex: none; }
+.mp-req-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--text-2);
+  font-size: calc(11px * var(--font-scale));
+  line-height: 1.55;
+}
+.mp-req-foot {
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px solid var(--line);
+}
+
 .mp-sheet-form { display: grid; gap: 10px; }
 .mp-sheet-field { display: grid; gap: 5px; }
 .mp-sheet-field-label { font-size: calc(11.5px * var(--font-scale)); color: var(--text-3); padding-left: 3px; }
@@ -15885,6 +16024,63 @@ function abortError() {
   return error;
 }
 
+/* 全局出站确认：界面层装一个回调，每次真正要发请求前带着完整内容问一次。
+   没有装（测试 / 预览 / 关掉确认）就直接放行，不影响纯函数和单测。 */
+let outgoingConfirm = null;
+
+function setOutgoingConfirm(fn) {
+  outgoingConfirm = typeof fn === 'function' ? fn : null;
+}
+
+function confirmCancelledError() {
+  const error = new Error('已取消这次发送');
+  error.name = 'AbortError';
+  error.cancelled = true;
+  return error;
+}
+
+/* 给确认弹层看的地址：去掉账号密码和 query，避免把 URL 里夹带的 key 露出来。 */
+function publicEndpoint(raw) {
+  const text = String(raw || '').trim();
+  if (!text) return '';
+  try {
+    const url = new URL(text);
+    url.username = '';
+    url.password = '';
+    url.search = '';
+    url.hash = '';
+    return url.toString().replace(/\/$/, '');
+  } catch {
+    return text.replace(/([?&](?:key|token|api[_-]?key|access[_-]?token)=)[^&]*/gi, '$1***');
+  }
+}
+
+async function askOutgoing(payload) {
+  if (typeof outgoingConfirm !== 'function') return true;
+  try {
+    const answer = await outgoingConfirm(payload);
+    return answer !== false;
+  } catch {
+    /* 弹层自己出错时别把用户永久锁在发送前；按放行处理 */
+    return true;
+  }
+}
+
+/* 和真正发出去的两条链路保持同一口径：有 messages 就原样过滤，没有就拼 system + prompt。 */
+function outgoingPreviewMessages(messages, system = '', prompt = '') {
+  const list = (Array.isArray(messages) ? messages : [])
+    .filter(message => message && String(message.content || '').trim())
+    .map(message => ({
+      role: ['system', 'user', 'assistant'].includes(message.role) ? message.role : 'system',
+      content: String(message.content).trim(),
+      source: String(message.source || ''),
+    }));
+  if (list.length) return list;
+  if (system) list.push({ role: 'system', content: String(system) });
+  if (prompt) list.push({ role: 'user', content: String(prompt) });
+  return list;
+}
+
 /**
  * 借酒馆当前的模型 / 连接，但只发小手机自己组装好的 messages。
  * 走 `generateRaw`：酒馆侧不再组装角色卡 / 世界书 / 酒馆预设 / 聊天历史，
@@ -15906,13 +16102,31 @@ async function tavernRawCompletion(script, { messages, system, prompt }) {
   return typeof text === 'string' ? text : String(text ?? '');
 }
 
-async function generate({ prompt, system = '', messages = null, demoReply = '', preset = null, demo = false, signal = null }) {
+async function generate({ prompt, system = '', messages = null, demoReply = '', preset = null, demo = false, signal = null, label = '' }) {
   if (signal?.aborted) throw abortError();
   /* 小手机发出的每条请求都在这里过一遍上限，超了直接拦，不落到酒馆或自定义接口。 */
   const blocked = contextBudgetError(messages, [system, prompt].filter(Boolean).join('\n'));
   if (blocked) throw new Error(blocked);
   const script = await loadHostScript();
   const isCustom = Boolean(preset && preset.engine !== 'tavern' && String(preset.url || '').trim());
+
+  /* 真会发出去才问：酒馆没接上、又没有自定义接口时下面会直接报错，不用多弹一次。 */
+  if (script || isCustom) {
+    const presetName = String(preset?.name || '').trim();
+    const modelName = String(preset?.model || '').trim();
+    const tavernPreset = String(script?.chatCompletionSettings?.preset_settings_openai || '').trim();
+    const ok = await askOutgoing({
+      kind: 'text',
+      label: String(label || (isCustom ? (presetName || '自定义接口') : '酒馆模型')),
+      provider: isCustom
+        ? `自定义接口${presetName ? ` · ${presetName}` : ''}${modelName ? ` · ${modelName}` : ''}`
+        : `酒馆${tavernPreset ? ` · ${tavernPreset}` : ' · 当前接口'}`,
+      endpoint: isCustom ? publicEndpoint(chatCompletionsRoot(preset.url, preset.path)) : '',
+      model: modelName,
+      messages: outgoingPreviewMessages(messages, system, prompt),
+    });
+    if (!ok) throw confirmCancelledError();
+  }
 
   /* 自定义接口：失败 / 超时 / 空返回都把原错误抛出来，不静默退回酒馆模型。 */
   if (isCustom) {
@@ -16190,6 +16404,29 @@ async function branchReply({
   try {
     const blocked = contextBudgetError([], quietPrompt);
     if (blocked) throw new Error(blocked);
+    /* 平行时空的最终提示词由酒馆再补角色卡 / 世界书，这里先让用户看清我们交过去的楼层。 */
+    const ok = await askOutgoing({
+      kind: 'text',
+      label: '平行时空',
+      provider: '酒馆 quiet 生成 · 还会自动补角色卡 / 世界书',
+      endpoint: '',
+      model: '',
+      note: '下面是这一场交给酒馆的背景楼层和这场自己的话；酒馆会在发送时再拼上角色卡、世界书和它自己的预设。',
+      messages: [
+        ...(quietPrompt ? [{ role: 'system', content: quietPrompt, source: '这一场固定指令' }] : []),
+        ...background.floors.map((floor, index) => ({
+          role: floor.is_user ? 'user' : 'assistant',
+          content: String(floor.mes || ''),
+          source: `背景 ${index + 1}`,
+        })),
+        ...branch.map((item, index) => ({
+          role: item.isUser || item.is_user ? 'user' : 'assistant',
+          content: String(item.mes ?? item.text ?? ''),
+          source: `这一场 ${index + 1}`,
+        })),
+      ].filter(message => String(message.content || '').trim()),
+    });
+    if (!ok) throw confirmCancelledError();
     if (promptEvent && eventSource?.on) eventSource.on(promptEvent, onPrompt);
     replaceFloors(temp);
     const text = await Promise.race([
@@ -16371,6 +16608,31 @@ function isNaiV5Model(model) {
   return /nai-diffusion-5/i.test(String(model || ''));
 }
 
+/* 出图也是出站请求：把提示词、反向词和参数在发送前给用户过一眼。 */
+async function confirmImageRequest({
+  engine, base, model, width, height, steps, scale, sampler, noise, seed, prompt, negative,
+}) {
+  const ok = await askOutgoing({
+    kind: 'image',
+    label: engine === 'novelai' ? 'NovelAI 出图' : engine === 'doubao' ? '豆包 Seedream 出图' : '自定义接口出图',
+    provider: publicEndpoint(base),
+    model: String(model || ''),
+    fields: {
+      引擎: engine,
+      模型: String(model || ''),
+      尺寸: `${width}×${height}`,
+      步数: String(steps),
+      引导: String(scale),
+      采样器: String(sampler || ''),
+      噪声: String(noise || ''),
+      种子: String(seed ?? '随机'),
+    },
+    prompt: String(prompt || ''),
+    negative: String(negative || ''),
+  });
+  if (!ok) throw confirmCancelledError();
+}
+
 /**
  * NovelAI 出图。
  * 请求包裹结构与官方前端 / 参考扩展一致：{ input, model, action, parameters }；
@@ -16387,17 +16649,27 @@ async function novelaiImage({
 
   if (engine === 'custom') {
     if (!base) throw new Error('先填自定义接口的地址');
+    await confirmImageRequest({
+      engine, base, model, width, height, steps, scale, sampler, noise, seed, prompt, negative,
+    });
     return customImage({ base, token, model, width, height, seed, prompt });
   }
 
   if (engine === 'doubao') {
     if (!base) throw new Error('先填火山方舟的地址');
     if (!token) throw new Error('先填火山方舟的 ARK API Key');
+    await confirmImageRequest({
+      engine, base, model, width, height, steps, scale, sampler, noise, seed, prompt, negative,
+    });
     return doubaoImage({ base, token, model, width, height, seed, prompt });
   }
 
   /* 只用小手机自己配的 Key 直连，不借酒馆里存的那把 */
   if (!token) throw new Error('先填 NovelAI 的 Key');
+
+  await confirmImageRequest({
+    engine, base, model, width, height, steps, scale, sampler, noise, seed, prompt, negative,
+  });
 
   /* 先花最多 6 秒确认这台设备能不能出网，别让整页卡在「生成中」 */
   if (preflight) {
@@ -17405,6 +17677,7 @@ exports["readLatestTavernChat"] = readLatestTavernChat;
 exports["appendTavernHiddenFloor"] = appendTavernHiddenFloor;
 exports["readUserAvatar"] = readUserAvatar;
 exports["tavernQuietPrompt"] = tavernQuietPrompt;
+exports["setOutgoingConfirm"] = setOutgoingConfirm;
 exports["generate"] = generate;
 exports["readOpenTavernChat"] = readOpenTavernChat;
 exports["readTavernMemory"] = readTavernMemory;
@@ -19418,6 +19691,7 @@ function createShell(options) {
     stack: [],
     sheet: null,
     sheetAnimated: false,
+    closed: false,
     toastTimer: 0,
     live: { inputValue: '', focus: false, tvRail: false },
     /* 是否有输入控件正聚焦：打字弹起软键盘期间为 true，用来忽略键盘造成的视口收缩 */
@@ -19446,7 +19720,15 @@ function createShell(options) {
     /* 提示条就地更新，不整页重绘：不会打断正在输入的字、选区、弹层和滚动位置 */
     toast: (message) => { shell.toastMessage = message; showToast(message); scheduleToastClear(); },
     openSheet: (sheet) => { shell.sheetAnimated = false; shell.sheet = sheet; render(); },
-    closeSheet: () => { shell.sheet = null; shell.sheetAnimated = false; render(); },
+    closeSheet: () => {
+      const sheet = shell.sheet;
+      shell.sheet = null;
+      shell.sheetAnimated = false;
+      if (typeof sheet?.onClose === 'function') {
+        try { sheet.onClose(); } catch { /* 关闭回调不该挡住关弹层 */ }
+      }
+      render();
+    },
     icon: ico,
     esc,
     TINT,
@@ -19863,6 +20145,25 @@ function createShell(options) {
           <div style="display:flex;gap:8px;margin-top:9px">
             <button class="mp-sheet-cancel" data-act="sheet-close" type="button" style="margin-top:0;flex:1">取消</button>
             <button class="mp-sheet-cancel" data-act="sheet-text-ok" type="button" style="margin-top:0;flex:1.4;background:linear-gradient(150deg,#9583f2,#7f6ce9);color:#fff;box-shadow:0 8px 18px rgba(140,116,224,.26)">${esc(sheet.confirm || '存下来')}</button>
+          </div>
+        </div>`;
+    }
+
+    if (sheet.kind === 'confirm') {
+      let content = '';
+      try {
+        content = typeof sheet.render === 'function' ? String(sheet.render()) : String(sheet.body || '');
+      } catch (error) {
+        content = '<div class="mp-empty">这次请求的内容暂时展开不了。</div>';
+      }
+      return `
+        <div class="mp-mask${still}" data-act="sheet-confirm-no"></div>
+        <div class="mp-sheet mp-sheet-confirm${still}" role="dialog" aria-modal="true">
+          ${sheet.title ? `<div class="mp-sheet-title">${esc(sheet.title)}</div>` : ''}
+          <div class="mp-sheet-confirm-body">${content}</div>
+          <div class="mp-sheet-confirm-actions">
+            <button class="mp-sheet-cancel" data-act="sheet-confirm-no" type="button">取消</button>
+            <button class="mp-sheet-cancel mp-sheet-confirm-go" data-act="sheet-confirm-yes" type="button">${esc(sheet.confirm || '确认发送')}</button>
           </div>
         </div>`;
     }
@@ -20314,6 +20615,20 @@ function createShell(options) {
     'home': () => { shell.live = { inputValue: '', focus: false }; ctx.home(); },
     'back': () => { if (shell.sheet) ctx.closeSheet(); else ctx.back(); },
     'sheet-close': () => ctx.closeSheet(),
+    'sheet-confirm-yes': () => {
+      const sheet = shell.sheet;
+      shell.sheet = null;
+      shell.sheetAnimated = false;
+      try { sheet?.onConfirm?.(); } catch { /* 回调失败也要把弹层关掉 */ }
+      render();
+    },
+    'sheet-confirm-no': () => {
+      const sheet = shell.sheet;
+      shell.sheet = null;
+      shell.sheetAnimated = false;
+      try { sheet?.onCancel?.(); } catch { /* 同上 */ }
+      render();
+    },
     /* 窄屏下平行时空的「场」侧栏默认收着，这颗按钮把它拉开 */
     'tv-rail': () => {
       shell.live.tvRail = !shell.live.tvRail;
@@ -20890,6 +21205,8 @@ function createShell(options) {
     render,
     /* 回前台 / 手动调用：按真实视口重排并把界面重绘一次 */
     resume: resumeFromAway,
+    /* 关手机前先把还开着的弹层走一遍 onClose（发送前确认靠它按取消收尾） */
+    closeSheet: () => { if (shell.sheet) ctx.closeSheet(); },
     /* 关手机时把挂在 window / document 上的监听和计时器一起收掉，反复开关不累积 */
     destroy() {
       clearInterval(timer);
@@ -22154,7 +22471,7 @@ function auxStatus(state, feature = '') {
 }
 
 /** 调一次副 API；超时就中断，不把请求永远挂着。 */
-async function auxGenerate({ host, preset, system = '', prompt = '', messages = null, timeoutMs = AUX_TIMEOUT_MS }) {
+async function auxGenerate({ host, preset, system = '', prompt = '', messages = null, timeoutMs = AUX_TIMEOUT_MS, label = '副 API' }) {
   if (!preset) throw new Error('先配一套副 API：接口页选一套，点「设为副 API」');
   const generate = host?.generate;
   if (typeof generate !== 'function') throw new Error('这台手机没接上模型接口，副 API 用不了');
@@ -22168,6 +22485,7 @@ async function auxGenerate({ host, preset, system = '', prompt = '', messages = 
       preset,
       demo: false,
       signal: controller?.signal || null,
+      label,
     });
     if (result?.error) throw new Error(result.error);
     const text = String(result?.text || '').trim();
@@ -22204,6 +22522,7 @@ async function summarizeChat({ host, preset, contactName, messages, timeoutMs = 
     system: SUMMARY_SYSTEM,
     prompt: `联系人是「${contactName || 'TA'}」。下面是聊天记录，按时间顺序：\n\n${transcript}`,
     timeoutMs,
+    label: '副 API · 聊天总结',
   });
   return text.slice(0, AUX_OUTPUT_LIMIT).trim();
 }
@@ -22233,6 +22552,7 @@ async function writePrompt({ host, preset, description, timeoutMs = AUX_TIMEOUT_
     system: PROMPT_SYSTEM,
     prompt: text.slice(0, 600),
     timeoutMs,
+    label: '副 API · 写绘图提示词',
   });
   const tags = cleanPromptTags(raw);
   if (!tags) throw new Error('副 API 没写出提示词，再试一次');
@@ -22302,7 +22622,7 @@ async function runAgent({
 
   const steps = [];
   for (let step = 0; step < maxSteps; step += 1) {
-    const raw = await auxGenerate({ host, preset, messages, timeoutMs });
+    const raw = await auxGenerate({ host, preset, messages, timeoutMs, label: '副 API · 助手' });
     const action = parseAgentAction(raw);
     if (!action || action.tool === 'reply' || action.tool === 'answer') {
       const text = action?.args?.text || action?.args?.answer || raw;
@@ -23599,6 +23919,7 @@ async function runGeneration(ctx, chat, contact, options = {}) {
   let sections = [];
   let kindOut = '';
   let error = '';
+  let cancelled = false;
   try {
     if (kind === 'proactive') {
       const text = await ctx.ai.proactive(ctx, chat, contact, pick(poolFor(contact)), { signal: task.abort?.signal });
@@ -23617,7 +23938,8 @@ async function runGeneration(ctx, chat, contact, options = {}) {
       kindOut = String(result?.kind || '');
     }
   } catch (err) {
-    error = err?.message || '模型没接通，先在设置里选一个 API';
+    if (err?.cancelled) cancelled = true;
+    else error = err?.message || '模型没接通，先在设置里选一个 API';
   }
 
   if (!generationValid(ctx, task, chat.id)) {
@@ -23627,6 +23949,14 @@ async function runGeneration(ctx, chat, contact, options = {}) {
   }
   setTyping(ctx, chat, false);
   finishGeneration(chat.id);
+
+  if (cancelled) {
+    /* 用户自己点了取消：不算失败，不写失败轮，待回消息留着下次再发。 */
+    ctx.toast('已取消这次发送');
+    ctx.rerender();
+    scrollToBottom(ctx);
+    return;
+  }
 
   if (error) {
     /* 保留用户消息与草稿；失败轮记录下来，可原地重试，不重复追加用户原话。 */
@@ -24550,7 +24880,7 @@ const threadApp = {
           ctx.rerender();
           ctx.toast('译文放上来了');
         })
-        .catch(error => ctx.toast(error?.message || '这条没翻出来'));
+        .catch(error => ctx.toast(error?.cancelled ? '已取消翻译' : (error?.message || '这条没翻出来')));
       return true;
     }
 
@@ -26277,9 +26607,9 @@ function handleDiary(ctx, act, data, event) {
         ctx.toast('写好了');
         ctx.rerender();
       })
-      .catch(() => {
+      .catch(error => {
         ctx.shell.diaryBusy = '';
-        ctx.toast('写日记失败');
+        ctx.toast(error?.cancelled ? '已取消，这一天没写' : '写日记失败');
         ctx.rerender();
       });
     return true;
@@ -26527,7 +26857,7 @@ async function runThreadGeneration(ctx, contactId, dates) {
     invalidateContextPreview(ctx, chat.id);
     ctx.toast(`整理好了 ${parsed.length} 天`);
   } catch (error) {
-    ctx.toast(error?.message || '日记生成失败');
+    ctx.toast(error?.cancelled ? '已取消，这次没整理' : (error?.message || '日记生成失败'));
   } finally {
     ctx.shell.threadDiaryBusy = '';
     ctx.rerender();
@@ -27351,6 +27681,7 @@ const settingsApp = {
             ${row(ctx, { iconName: 'code', title: '酒馆连接', value: apiReady ? '已连接' : '未连接', act: 'set-host-status' })}
             ${row(ctx, { iconName: 'code', title: '聊天接口与预设', act: 'set-open', app: 'api' })}
             ${row(ctx, { iconName: 'spark', title: '副 API（总结 / 写词 / 助手）', value: auxStatus(state).ready ? '就绪' : '未配好', act: 'set-open', app: 'api' })}
+            ${row(ctx, { iconName: 'eye', title: '发送前确认', sub: '每次请求先看正文、上下文和 tk', act: 'set-toggle-confirm-send', toggle: state.settings.chat.confirmSend !== false })}
           </div>
         </div>
 
@@ -27471,6 +27802,16 @@ const settingsApp = {
       ctx.save();
       ctx.rerender();
       ctx.toast(state.settings.chat.debugBar ? '聊天输入栏上方会显示请求预览' : '请求调试栏已关掉');
+      return true;
+    }
+
+    if (act === 'set-toggle-confirm-send') {
+      state.settings.chat.confirmSend = state.settings.chat.confirmSend === false;
+      ctx.save();
+      ctx.rerender();
+      ctx.toast(state.settings.chat.confirmSend
+        ? '之后每次模型请求都会先给你看正文和 tk'
+        : '发送前确认已关掉，请求会直接发出');
       return true;
     }
 
@@ -34335,7 +34676,7 @@ function previewHtml(preset) {
     </div>`;
 }
 
-function openItemForm(ctx, preset, itemId = '', scope = 'chat', groupId = '') {
+function openItemForm(ctx, preset, itemId = '', groupId = '') {
   const items = promptItems(preset);
   const index = itemId ? items.findIndex(item => item.id === itemId) : -1;
   const item = index >= 0 ? items[index] : null;
@@ -34344,7 +34685,7 @@ function openItemForm(ctx, preset, itemId = '', scope = 'chat', groupId = '') {
     return;
   }
   const groups = positionalReplyGroups(items, preset.groups);
-  const defaultKind = item?.kind || (scope === 'app' ? 'app' : 'chat');
+  const defaultKind = item?.kind === 'app' ? 'app' : 'chat';
   const rawDefaultGroup = String(item?.group || groupId || '');
   const defaultGroup = groups.some(group => group.id === rawDefaultGroup)
     ? rawDefaultGroup
@@ -34356,11 +34697,6 @@ function openItemForm(ctx, preset, itemId = '', scope = 'chat', groupId = '') {
     confirm: item ? '保存' : '添加',
     fields: [
       { name: 'label', type: 'text', label: '名称', value: item?.label || '', placeholder: '比如：聊天任务、行为要求', maxLength: 30 },
-      { name: 'kind', type: 'select', label: '类型', value: defaultKind, options: [
-        { value: 'chat', label: '聊天行为（聊天软件）' },
-        { value: 'app', label: '其他软件' },
-      ] },
-      { name: 'app', type: 'text', label: '软件名', value: item?.app || '', placeholder: '日历 / 外卖 / 音乐 / 购物', maxLength: 20, hint: '类型选“其他软件”时才填，聊天条目留空' },
       { name: 'role', type: 'select', label: '角色', value: item?.role || 'system', options: [
         { value: 'system', label: '系统（system）' },
         { value: 'user', label: '用户（user）' },
@@ -34373,16 +34709,17 @@ function openItemForm(ctx, preset, itemId = '', scope = 'chat', groupId = '') {
       const groups = positionalReplyGroups(next, preset.groups);
       const pickedGroup = groups.some(group => group.id === String(defaultGroup))
         ? String(defaultGroup)
-        : replyGroupIdFor({ kind: values.kind === 'app' ? 'app' : 'chat' }, groups);
+        : replyGroupIdFor({ kind: defaultKind }, groups);
       const groupItems = next.filter(row => row.group === pickedGroup);
       const lastOrder = groupItems.length
         ? Math.max(...groupItems.map(row => Number(row.order) || 0))
         : next.length;
+      const nextKind = defaultKind;
       const nextItem = {
         id: item?.id || newId('item'),
         label: String(values.label || '').trim().slice(0, 30) || '自定义条目',
-        kind: values.kind === 'app' ? 'app' : 'chat',
-        app: values.kind === 'app' ? String(values.app || '').trim().slice(0, 20) : '',
+        kind: nextKind,
+        app: nextKind === 'app' ? String(item?.app || '').trim().slice(0, 20) : '',
         role: ['system', 'user', 'assistant'].includes(values.role) ? values.role : 'system',
         content: String(values.content || '').trim().slice(0, 4000),
         enabled: item?.enabled !== false,
@@ -34455,10 +34792,19 @@ function exportPresets(ctx) {
 }
 
 /** 单套导出：与整库导出共用同一 serializer。 */
+function presetExportPayload(preset) {
+  return {
+    version: 1,
+    kind: 'meme-phone-reply-preset',
+    ...serializePreset(preset),
+  };
+}
+
 function exportCurrentPreset(ctx, preset) {
-  const payload = serializePreset(preset);
-  downloadJson(payload, `meme-phone-preset-${preset.id || Date.now()}.json`);
-  ctx.toast(`已导出「${preset.name || '当前预设'}」`);
+  const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+  const safeName = String(preset.name || '').trim().replace(/[\\/:*?"<>|\s]+/g, '-').slice(0, 20) || 'preset';
+  downloadJson(presetExportPayload(preset), `meme-phone-preset-${safeName}-${stamp}.json`);
+  ctx.toast(`「${preset.name || '当前预设'}」已导出`);
 }
 
 function normalizeImportedPreset(item, index, seen) {
@@ -34824,7 +35170,7 @@ const replyPresetApp = {
           <button class="mp-preset-group-title" data-act="reply-group-open" data-group="${esc(group.id)}" type="button">
             <span>${esc(group.name)}</span><small>${group.items.length} 条${group.start ? range : ' · 未使用'}</small>${icon('chevron')}
           </button>
-          ${group.kind === 'context' ? '' : `<button class="mp-icon-btn" data-act="reply-item-add" data-group="${esc(group.id)}" data-scope="${group.kind === 'app' ? 'app' : 'chat'}" type="button" aria-label="往「${esc(group.name)}」加一条">${icon('plus')}</button>`}
+          ${group.kind === 'context' ? '' : `<button class="mp-icon-btn" data-act="reply-item-add" data-group="${esc(group.id)}" type="button" aria-label="往「${esc(group.name)}」加一条">${icon('plus')}</button>`}
         </div>
         <div class="mp-group mp-preset-list" data-group="${esc(group.id)}">${rows}</div>`;
     }).join('');
@@ -34858,6 +35204,16 @@ const replyPresetApp = {
             <span class="mp-api-value">${esc(preset.name || '没填')}</span>
             ${icon('chevron')}
           </button>`}
+        </div>
+
+        <div class="mp-group" style="margin-top:8px">
+          <button class="mp-row" data-act="reply-export-one" type="button">
+            <span class="mp-row-main">
+              <span class="mp-row-name">导出当前预设</span>
+              <span class="mp-row-sub">存成 json；把这套条目、开关和分组原样带走</span>
+            </span>
+            ${icon('upload')}
+          </button>
         </div>
 
         <div class="mp-group-head" style="margin-top:16px">
@@ -34903,7 +35259,7 @@ const replyPresetApp = {
         </div>
 
         <div class="mp-api-note" style="margin-top:14px">
-          「回复指令」是列表里的普通条目，可以像其他条目一样编辑、开关、拖动排序；聊天行为会按列表顺序接在它后面，其他软件条目单独存着，不会混进聊天回复。单个聊天可以在聊天设置里单独选一套。
+          「回复指令」是列表里的普通条目，可以像其他条目一样编辑、开关、拖动排序；后面的条目按列表顺序接在它后面。单个聊天可以在聊天设置里单独选一套。
         </div>
       </div>`;
   },
@@ -35090,27 +35446,10 @@ const replyPresetApp = {
       if (data.group) {
         const groups = normalizeReplyGroups(preset.groups);
         const group = groups.find(item => item.id === String(data.group));
-        const scope = String(data.scope || (group?.kind === 'app' ? 'app' : 'chat'));
-        openItemForm(ctx, preset, '', scope === 'app' ? 'app' : 'chat', group?.id || '');
+        openItemForm(ctx, preset, '', group?.id || '');
         return true;
       }
-      if (data.scope === 'chat' || data.scope === 'app') {
-        openItemForm(ctx, preset, '', data.scope);
-        return true;
-      }
-      ctx.openSheet({
-        kind: 'pick',
-        title: '加一类条目',
-        note: '聊天行为只影响聊天回复；其他软件只给日历、外卖、音乐这类页面用',
-        items: [
-          { label: '聊天行为条目', value: 'chat', icon: 'chat', note: '聊天软件里的说法和习惯' },
-          { label: '其他软件条目', value: 'app', icon: 'plan', note: '日历、外卖、音乐之类的提示' },
-        ],
-        onPick: value => {
-          if (value !== 'chat' && value !== 'app') return;
-          setTimeout(() => openItemForm(ctx, preset, '', value), 0);
-        },
-      });
+      openItemForm(ctx, preset, '');
       return true;
     }
 
@@ -35393,6 +35732,7 @@ const replyPresetApp = {
   },
 };
 
+exports["presetExportPayload"] = presetExportPayload;
 exports["normalizeImportedPreset"] = normalizeImportedPreset;
 exports["presetsApp"] = presetsApp;
 exports["replyPresetApp"] = replyPresetApp;
@@ -37020,6 +37360,140 @@ exports["signatureBlock"] = signatureBlock;
 exports["emojiBlock"] = emojiBlock;
 exports["buildReplyMessages"] = buildReplyMessages;
 };
+__mods["meme/request-confirm.js"] = function(module, exports, __req){
+/**
+ * 发送前确认：所有真正出站的模型请求都先经过这里。
+ *
+ * 只负责两件事：把「将要发出去的内容」摊开给用户看，并等一个明确的确认。
+ * 不组装上下文、不改请求参数，取消时只返回 false，由调用方决定怎么退出。
+ */
+
+const { esc } = __req("meme/shell.js");
+const { requestStats } = __req("meme/reply-context.js");
+const { countTextTokens } = __req("meme/host.js");
+
+const ROLE_LABEL = { system: '系统', user: '用户', assistant: '角色' };
+let queue = Promise.resolve();
+
+function formatNumber(value) {
+  return Number(value || 0).toLocaleString('zh-CN');
+}
+
+/** 多个请求同时要确认时排队，避免第二个把第一个的弹层顶掉。 */
+function confirmOutgoingRequest(ctx, payload) {
+  if (!ctx || typeof ctx.openSheet !== 'function') return Promise.resolve(true);
+  if (ctx.shell?.closed) return Promise.resolve(false);
+  if (ctx.state?.settings?.chat?.confirmSend === false) return Promise.resolve(true);
+  const task = () => openConfirm(ctx, payload);
+  const run = queue.then(task, task);
+  queue = run.then(() => undefined, () => undefined);
+  return run;
+}
+
+async function openConfirm(ctx, payload) {
+  /* 关手机时排队还没轮到的那几条，到这里直接按取消收掉，不再往已经销毁的界面里弹 */
+  if (ctx?.shell?.closed) return false;
+  const info = await describe(payload);
+  if (ctx?.shell?.closed) return false;
+  return new Promise(resolve => {
+    let settled = false;
+    const finish = (ok) => {
+      if (settled) return;
+      settled = true;
+      resolve(ok);
+    };
+    try {
+      ctx.openSheet({
+        kind: 'confirm',
+        title: `发送前确认 · ${String(payload.label || '模型请求')}`,
+        confirm: payload.kind === 'image' ? '确认出图' : '确认发送',
+        render: () => confirmBodyHtml(payload, info),
+        onConfirm: () => finish(true),
+        onCancel: () => finish(false),
+        onClose: () => finish(false),
+      });
+    } catch {
+      /* 弹层打不开就别拦着用户，按放行处理 */
+      finish(true);
+    }
+  });
+}
+
+async function describe(payload) {
+  const messages = Array.isArray(payload.messages) ? payload.messages : [];
+  const stats = requestStats(messages);
+  let total = stats.total;
+  let exact = false;
+  if (messages.length) {
+    /* 真 tokenizer 只算一次总文本；拿不到就退回本地估算，别为每条消息各调一次。 */
+    const joined = messages.map(message => String(message.content || '')).join('\n');
+    const real = await countTextTokens(joined, 1500);
+    if (Number.isFinite(real) && real >= 0) {
+      total = Math.round(real + messages.length * 4);
+      exact = true;
+    }
+  }
+  return { ...stats, total, exact };
+}
+
+function messageHtml(message, index, info) {
+  const row = info.rows[index] || {};
+  const role = ROLE_LABEL[message.role] || message.role || '消息';
+  return `
+    <div class="mp-req-msg">
+      <div class="mp-req-msg-head">
+        <span class="mp-req-role is-${esc(message.role || 'system')}">${esc(role)}</span>
+        ${message.source ? `<span class="mp-req-src">${esc(message.source)}</span>` : ''}
+        <span class="mp-req-tk">${formatNumber(row.tokens || 0)} tk</span>
+      </div>
+      <div class="mp-req-text">${esc(message.content)}</div>
+    </div>`;
+}
+
+function fieldsHtml(fields) {
+  const entries = Object.entries(fields || {}).filter(([, value]) => String(value ?? '').trim());
+  if (!entries.length) return '';
+  return `
+    <div class="mp-req-fields">
+      ${entries.map(([key, value]) => `
+        <div class="mp-req-field"><span>${esc(key)}</span><b>${esc(value)}</b></div>`).join('')}
+    </div>`;
+}
+
+function confirmBodyHtml(payload, info) {
+  const messages = Array.isArray(payload.messages) ? payload.messages : [];
+  const isImage = payload.kind === 'image';
+  const count = isImage ? '1 次出图' : `${messages.length} 条消息`;
+  const total = isImage ? '' : `<span class="mp-req-total">${info.exact ? '' : '≈ '}${formatNumber(info.total)} tk</span>`;
+  const provider = [payload.provider, payload.endpoint].filter(Boolean).join(' · ');
+  const promptRows = isImage ? `
+    <div class="mp-req-msg">
+      <div class="mp-req-msg-head"><span class="mp-req-role is-user">正面提示词</span></div>
+      <div class="mp-req-text">${esc(payload.prompt || '')}</div>
+    </div>
+    ${payload.negative ? `
+    <div class="mp-req-msg">
+      <div class="mp-req-msg-head"><span class="mp-req-role is-system">反向提示词</span></div>
+      <div class="mp-req-text">${esc(payload.negative)}</div>
+    </div>` : ''}` : '';
+  const list = isImage ? promptRows : messages.map((message, index) => messageHtml(message, index, info)).join('');
+  return `
+    <div class="mp-req-sum">
+      <span class="mp-req-count">${esc(count)}</span>
+      ${total}
+      ${payload.model ? `<span class="mp-req-model">${esc(payload.model)}</span>` : ''}
+    </div>
+    ${provider ? `<div class="mp-req-provider">${esc(provider)}</div>` : ''}
+    ${payload.note ? `<div class="mp-req-note">${esc(payload.note)}</div>` : ''}
+    ${fieldsHtml(payload.fields)}
+    <div class="mp-req-list">${list || '<div class="mp-empty">这次没有要发出去的正文。</div>'}</div>
+    <div class="mp-req-foot">${isImage
+      ? '取消就完全不发；Key 不在预览里显示。'
+      : `tk 为${info.exact ? '酒馆分词器统计' : '本地估算'}（含每条消息 4 tk 开销），实际以接口返回的用量为准。取消就完全不发。`}</div>`;
+}
+
+exports["confirmOutgoingRequest"] = confirmOutgoingRequest;
+};
 __mods["meme/index.js"] = function(module, exports, __req){
 /**
  * meme-phone · 模块入口
@@ -37029,7 +37503,8 @@ __mods["meme/index.js"] = function(module, exports, __req){
 const { createStore } = __req("meme/store.js");
 const { normalize, emptyState, demoState, syncTavernContacts, chatFor, chatsOf, llmPresetFor, replyContextFor, replyPresetFor, pushMessage, extrasEnabledFor, theaterKindFor, splitTheaterBlocks, dayKey, theatersOf, setContactAvatar, behaviorAllowed } = __req("meme/data.js");
 const { createShell, applyWall, applyLook } = __req("meme/shell.js");
-const { readTavernCharacters, readCharacterBooks, setWorldEntryEnabled, readWorldBookNames, readUserAvatar, readTavernPersonas, readTavernCards, writeTavernPersona, readTavernApi, listTavernModels, generate, probeHost, countTextTokens, readLatestTavernChat, readOpenTavernChat } = __req("meme/host.js");
+const { readTavernCharacters, readCharacterBooks, setWorldEntryEnabled, readWorldBookNames, readUserAvatar, readTavernPersonas, readTavernCards, writeTavernPersona, readTavernApi, listTavernModels, generate, probeHost, countTextTokens, readLatestTavernChat, readOpenTavernChat, setOutgoingConfirm } = __req("meme/host.js");
+const { confirmOutgoingRequest } = __req("meme/request-confirm.js");
 const { chatApp, worldChatApp, threadApp, threadSettingsApp } = __req("meme/apps/chat.js");
 const { favoritesApp } = __req("meme/apps/favorites.js");
 const { photoApp } = __req("meme/apps/photo.js");
@@ -37262,7 +37737,7 @@ function makeAi(getState) {
     async reply(context, chat, contact, demoReply, options = {}) {
       const state = getState();
       const { built, wantsTheater, theaterKind } = await compose(chat, contact, options);
-      const result = await generate({ messages: built.messages, demoReply, preset: llmPresetFor(state, chat), demo: demoMode, signal: options.signal });
+      const result = await generate({ messages: built.messages, demoReply, preset: llmPresetFor(state, chat), demo: demoMode, signal: options.signal, label: '聊天回复' });
       if (result.error) throw new Error(result.error);
       const content = wantsTheater ? splitTheaterBlocks(result.text, contact?.name).text : result.text;
       const bubbles = parseBehaviorReply(content, {
@@ -37292,6 +37767,7 @@ function makeAi(getState) {
         demoReply: source,
         preset: llmPresetFor(state, null),
         demo: demoMode,
+        label: '翻译',
       });
       if (result.error) throw new Error(result.error);
       const out = String(result.text || '').trim();
@@ -37360,7 +37836,7 @@ function makeAi(getState) {
     async proactive(context, chat, contact, demoReply, options = {}) {
       const state = getState();
       const { built } = await compose(chat, contact, { proactive: true });
-      const result = await generate({ messages: built.messages, demoReply, preset: llmPresetFor(state, chat), demo: demoMode, signal: options.signal });
+      const result = await generate({ messages: built.messages, demoReply, preset: llmPresetFor(state, chat), demo: demoMode, signal: options.signal, label: '主动开口' });
       if (result.error) throw new Error(result.error);
       return result.text;
     },
@@ -37379,7 +37855,7 @@ function makeAi(getState) {
         '{"chats":[{"peer":"名字","tag":"家人/朋友/同事/群聊","group":false,"unread":0,"msgs":[{"me":false,"text":"一句话","at":"21:04"}]}],"contacts":[{"name":"","note":""}],"moments":[{"text":"","at":"21:04","likes":3,"comments":[{"who":"","text":""}]}],"schedule":{"week":[{"when":"11月13日 周五","time":"20:00","title":"","note":""}],"month":[{"when":"11月20日","time":"下午","title":"","note":""}],"year":[{"when":"明年春天","title":"","note":""}]}}',
         'chats 4 条（每条 4~6 句，me 表示是不是 TA 自己说的），contacts 6 条，moments 3 条，schedule 的 week/month/year 各 3 条。',
       ].filter(Boolean).join('\n');
-      const result = await generate({ prompt, demoReply: JSON.stringify(local), preset: llmPresetFor(state, null), demo: demoMode });
+      const result = await generate({ prompt, demoReply: JSON.stringify(local), preset: llmPresetFor(state, null), demo: demoMode, label: '查 TA 的手机' });
       if (result.error) return local;
       const text = String(result.text || '');
       const start = text.indexOf('{');
@@ -37461,6 +37937,7 @@ function makeAi(getState) {
         demoReply: '今天没什么特别的。\n只是在便利店的灯下坐了一会儿，风从门口进来，吹动了货架上的塑料帘子。\n回去的路上想起白天没回的那条消息，觉得有点迟了。',
         preset: llmPresetFor(state, chat),
         demo: demoMode,
+        label: '日记',
       });
       if (result.error) return '';
       return result.text;
@@ -37511,7 +37988,7 @@ function makeAi(getState) {
         },
       ];
       const demoText = JSON.stringify({ entries: dates.map(date => ({ date, content: `${date}\n今天聊了很多，先把这些记下来。` })) });
-      const result = await generate({ messages, demoReply: demoText, preset: llmPresetFor(state, chat), demo: demoMode });
+      const result = await generate({ messages, demoReply: demoText, preset: llmPresetFor(state, chat), demo: demoMode, label: '日记批处理' });
       if (result.error) throw new Error(result.error);
       return result.text;
     },
@@ -37761,6 +38238,8 @@ async function openMemePhone(options = {}) {
   };
 
   shellApi = createShell({ root: rootEl, ctx, apps: APPS, desktopApps: DESKTOP_APPS, dockApps: DOCK_APPS });
+  /* 所有真正出站的模型请求都先过一遍发送前确认；关掉开关或没有界面时自动放行。 */
+  setOutgoingConfirm(payload => confirmOutgoingRequest(ctx, payload));
 
   /* 同层小手机是独立的第二个聊天 App；在酒馆里打开手机时直接落到当前聊天那一条。 */
   installWorld(ctx);
@@ -38054,6 +38533,10 @@ function closeMemePhone() {
   }
   docChangeTarget = null;
   docChangeHandler = null;
+  /* 先让确认弹层按「取消」收尾，再摘掉全局钩子；否则关手机时等确认的请求会一直悬着 */
+  if (shellApi?.shell) shellApi.shell.closed = true;
+  try { shellApi?.closeSheet?.(); } catch { /* 弹层已经没了就直接往下走 */ }
+  setOutgoingConfirm(null);
   shellApi?.destroy();
   try { unlockHostScroll(); } catch { /* 还原失败不影响关闭 */ }
   rootEl.remove();

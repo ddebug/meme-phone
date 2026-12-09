@@ -52,6 +52,7 @@ MODULES = [
   "meme/apps/games.js",
     "meme/history-context.js",
     "meme/reply-context.js",
+    "meme/request-confirm.js",
     "meme/index.js",
 ]
 ENTRY = "meme/index.js"

@@ -117,7 +117,7 @@ export function auxStatus(state, feature = '') {
 }
 
 /** 调一次副 API；超时就中断，不把请求永远挂着。 */
-export async function auxGenerate({ host, preset, system = '', prompt = '', messages = null, timeoutMs = AUX_TIMEOUT_MS }) {
+export async function auxGenerate({ host, preset, system = '', prompt = '', messages = null, timeoutMs = AUX_TIMEOUT_MS, label = '副 API' }) {
   if (!preset) throw new Error('先配一套副 API：接口页选一套，点「设为副 API」');
   const generate = host?.generate;
   if (typeof generate !== 'function') throw new Error('这台手机没接上模型接口，副 API 用不了');
@@ -131,6 +131,7 @@ export async function auxGenerate({ host, preset, system = '', prompt = '', mess
       preset,
       demo: false,
       signal: controller?.signal || null,
+      label,
     });
     if (result?.error) throw new Error(result.error);
     const text = String(result?.text || '').trim();
@@ -167,6 +168,7 @@ export async function summarizeChat({ host, preset, contactName, messages, timeo
     system: SUMMARY_SYSTEM,
     prompt: `联系人是「${contactName || 'TA'}」。下面是聊天记录，按时间顺序：\n\n${transcript}`,
     timeoutMs,
+    label: '副 API · 聊天总结',
   });
   return text.slice(0, AUX_OUTPUT_LIMIT).trim();
 }
@@ -196,6 +198,7 @@ export async function writePrompt({ host, preset, description, timeoutMs = AUX_T
     system: PROMPT_SYSTEM,
     prompt: text.slice(0, 600),
     timeoutMs,
+    label: '副 API · 写绘图提示词',
   });
   const tags = cleanPromptTags(raw);
   if (!tags) throw new Error('副 API 没写出提示词，再试一次');
@@ -265,7 +268,7 @@ export async function runAgent({
 
   const steps = [];
   for (let step = 0; step < maxSteps; step += 1) {
-    const raw = await auxGenerate({ host, preset, messages, timeoutMs });
+    const raw = await auxGenerate({ host, preset, messages, timeoutMs, label: '副 API · 助手' });
     const action = parseAgentAction(raw);
     if (!action || action.tool === 'reply' || action.tool === 'answer') {
       const text = action?.args?.text || action?.args?.answer || raw;

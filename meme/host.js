@@ -568,6 +568,63 @@ function abortError() {
   return error;
 }
 
+/* 全局出站确认：界面层装一个回调，每次真正要发请求前带着完整内容问一次。
+   没有装（测试 / 预览 / 关掉确认）就直接放行，不影响纯函数和单测。 */
+let outgoingConfirm = null;
+
+export function setOutgoingConfirm(fn) {
+  outgoingConfirm = typeof fn === 'function' ? fn : null;
+}
+
+function confirmCancelledError() {
+  const error = new Error('已取消这次发送');
+  error.name = 'AbortError';
+  error.cancelled = true;
+  return error;
+}
+
+/* 给确认弹层看的地址：去掉账号密码和 query，避免把 URL 里夹带的 key 露出来。 */
+function publicEndpoint(raw) {
+  const text = String(raw || '').trim();
+  if (!text) return '';
+  try {
+    const url = new URL(text);
+    url.username = '';
+    url.password = '';
+    url.search = '';
+    url.hash = '';
+    return url.toString().replace(/\/$/, '');
+  } catch {
+    return text.replace(/([?&](?:key|token|api[_-]?key|access[_-]?token)=)[^&]*/gi, '$1***');
+  }
+}
+
+async function askOutgoing(payload) {
+  if (typeof outgoingConfirm !== 'function') return true;
+  try {
+    const answer = await outgoingConfirm(payload);
+    return answer !== false;
+  } catch {
+    /* 弹层自己出错时别把用户永久锁在发送前；按放行处理 */
+    return true;
+  }
+}
+
+/* 和真正发出去的两条链路保持同一口径：有 messages 就原样过滤，没有就拼 system + prompt。 */
+function outgoingPreviewMessages(messages, system = '', prompt = '') {
+  const list = (Array.isArray(messages) ? messages : [])
+    .filter(message => message && String(message.content || '').trim())
+    .map(message => ({
+      role: ['system', 'user', 'assistant'].includes(message.role) ? message.role : 'system',
+      content: String(message.content).trim(),
+      source: String(message.source || ''),
+    }));
+  if (list.length) return list;
+  if (system) list.push({ role: 'system', content: String(system) });
+  if (prompt) list.push({ role: 'user', content: String(prompt) });
+  return list;
+}
+
 /**
  * 借酒馆当前的模型 / 连接，但只发小手机自己组装好的 messages。
  * 走 `generateRaw`：酒馆侧不再组装角色卡 / 世界书 / 酒馆预设 / 聊天历史，
@@ -589,13 +646,31 @@ async function tavernRawCompletion(script, { messages, system, prompt }) {
   return typeof text === 'string' ? text : String(text ?? '');
 }
 
-export async function generate({ prompt, system = '', messages = null, demoReply = '', preset = null, demo = false, signal = null }) {
+export async function generate({ prompt, system = '', messages = null, demoReply = '', preset = null, demo = false, signal = null, label = '' }) {
   if (signal?.aborted) throw abortError();
   /* 小手机发出的每条请求都在这里过一遍上限，超了直接拦，不落到酒馆或自定义接口。 */
   const blocked = contextBudgetError(messages, [system, prompt].filter(Boolean).join('\n'));
   if (blocked) throw new Error(blocked);
   const script = await loadHostScript();
   const isCustom = Boolean(preset && preset.engine !== 'tavern' && String(preset.url || '').trim());
+
+  /* 真会发出去才问：酒馆没接上、又没有自定义接口时下面会直接报错，不用多弹一次。 */
+  if (script || isCustom) {
+    const presetName = String(preset?.name || '').trim();
+    const modelName = String(preset?.model || '').trim();
+    const tavernPreset = String(script?.chatCompletionSettings?.preset_settings_openai || '').trim();
+    const ok = await askOutgoing({
+      kind: 'text',
+      label: String(label || (isCustom ? (presetName || '自定义接口') : '酒馆模型')),
+      provider: isCustom
+        ? `自定义接口${presetName ? ` · ${presetName}` : ''}${modelName ? ` · ${modelName}` : ''}`
+        : `酒馆${tavernPreset ? ` · ${tavernPreset}` : ' · 当前接口'}`,
+      endpoint: isCustom ? publicEndpoint(chatCompletionsRoot(preset.url, preset.path)) : '',
+      model: modelName,
+      messages: outgoingPreviewMessages(messages, system, prompt),
+    });
+    if (!ok) throw confirmCancelledError();
+  }
 
   /* 自定义接口：失败 / 超时 / 空返回都把原错误抛出来，不静默退回酒馆模型。 */
   if (isCustom) {
@@ -873,6 +948,29 @@ export async function branchReply({
   try {
     const blocked = contextBudgetError([], quietPrompt);
     if (blocked) throw new Error(blocked);
+    /* 平行时空的最终提示词由酒馆再补角色卡 / 世界书，这里先让用户看清我们交过去的楼层。 */
+    const ok = await askOutgoing({
+      kind: 'text',
+      label: '平行时空',
+      provider: '酒馆 quiet 生成 · 还会自动补角色卡 / 世界书',
+      endpoint: '',
+      model: '',
+      note: '下面是这一场交给酒馆的背景楼层和这场自己的话；酒馆会在发送时再拼上角色卡、世界书和它自己的预设。',
+      messages: [
+        ...(quietPrompt ? [{ role: 'system', content: quietPrompt, source: '这一场固定指令' }] : []),
+        ...background.floors.map((floor, index) => ({
+          role: floor.is_user ? 'user' : 'assistant',
+          content: String(floor.mes || ''),
+          source: `背景 ${index + 1}`,
+        })),
+        ...branch.map((item, index) => ({
+          role: item.isUser || item.is_user ? 'user' : 'assistant',
+          content: String(item.mes ?? item.text ?? ''),
+          source: `这一场 ${index + 1}`,
+        })),
+      ].filter(message => String(message.content || '').trim()),
+    });
+    if (!ok) throw confirmCancelledError();
     if (promptEvent && eventSource?.on) eventSource.on(promptEvent, onPrompt);
     replaceFloors(temp);
     const text = await Promise.race([
@@ -1054,6 +1152,31 @@ function isNaiV5Model(model) {
   return /nai-diffusion-5/i.test(String(model || ''));
 }
 
+/* 出图也是出站请求：把提示词、反向词和参数在发送前给用户过一眼。 */
+async function confirmImageRequest({
+  engine, base, model, width, height, steps, scale, sampler, noise, seed, prompt, negative,
+}) {
+  const ok = await askOutgoing({
+    kind: 'image',
+    label: engine === 'novelai' ? 'NovelAI 出图' : engine === 'doubao' ? '豆包 Seedream 出图' : '自定义接口出图',
+    provider: publicEndpoint(base),
+    model: String(model || ''),
+    fields: {
+      引擎: engine,
+      模型: String(model || ''),
+      尺寸: `${width}×${height}`,
+      步数: String(steps),
+      引导: String(scale),
+      采样器: String(sampler || ''),
+      噪声: String(noise || ''),
+      种子: String(seed ?? '随机'),
+    },
+    prompt: String(prompt || ''),
+    negative: String(negative || ''),
+  });
+  if (!ok) throw confirmCancelledError();
+}
+
 /**
  * NovelAI 出图。
  * 请求包裹结构与官方前端 / 参考扩展一致：{ input, model, action, parameters }；
@@ -1070,17 +1193,27 @@ export async function novelaiImage({
 
   if (engine === 'custom') {
     if (!base) throw new Error('先填自定义接口的地址');
+    await confirmImageRequest({
+      engine, base, model, width, height, steps, scale, sampler, noise, seed, prompt, negative,
+    });
     return customImage({ base, token, model, width, height, seed, prompt });
   }
 
   if (engine === 'doubao') {
     if (!base) throw new Error('先填火山方舟的地址');
     if (!token) throw new Error('先填火山方舟的 ARK API Key');
+    await confirmImageRequest({
+      engine, base, model, width, height, steps, scale, sampler, noise, seed, prompt, negative,
+    });
     return doubaoImage({ base, token, model, width, height, seed, prompt });
   }
 
   /* 只用小手机自己配的 Key 直连，不借酒馆里存的那把 */
   if (!token) throw new Error('先填 NovelAI 的 Key');
+
+  await confirmImageRequest({
+    engine, base, model, width, height, steps, scale, sampler, noise, seed, prompt, negative,
+  });
 
   /* 先花最多 6 秒确认这台设备能不能出网，别让整页卡在「生成中」 */
   if (preflight) {

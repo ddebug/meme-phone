@@ -146,6 +146,7 @@ export const settingsApp = {
             ${row(ctx, { iconName: 'code', title: '酒馆连接', value: apiReady ? '已连接' : '未连接', act: 'set-host-status' })}
             ${row(ctx, { iconName: 'code', title: '聊天接口与预设', act: 'set-open', app: 'api' })}
             ${row(ctx, { iconName: 'spark', title: '副 API（总结 / 写词 / 助手）', value: auxStatus(state).ready ? '就绪' : '未配好', act: 'set-open', app: 'api' })}
+            ${row(ctx, { iconName: 'eye', title: '发送前确认', sub: '每次请求先看正文、上下文和 tk', act: 'set-toggle-confirm-send', toggle: state.settings.chat.confirmSend !== false })}
           </div>
         </div>
 
@@ -266,6 +267,16 @@ export const settingsApp = {
       ctx.save();
       ctx.rerender();
       ctx.toast(state.settings.chat.debugBar ? '聊天输入栏上方会显示请求预览' : '请求调试栏已关掉');
+      return true;
+    }
+
+    if (act === 'set-toggle-confirm-send') {
+      state.settings.chat.confirmSend = state.settings.chat.confirmSend === false;
+      ctx.save();
+      ctx.rerender();
+      ctx.toast(state.settings.chat.confirmSend
+        ? '之后每次模型请求都会先给你看正文和 tk'
+        : '发送前确认已关掉，请求会直接发出');
       return true;
     }
 

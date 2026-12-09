@@ -216,13 +216,15 @@ function debugMessages(ctx, chat, contact, cache) {
     messages.push({ role: 'user', content: '（现在没有新消息，主动开启聊天，按回复预设的格式发送。）', source: '主动消息占位' });
   } else if (mode === 'reply') {
     const who = ctx.state.settings?.user?.name || '我';
-    const parts = pending.map(serializeMessage).filter(Boolean);
-    if (parts.length) {
-      const text = parts.length > 1
-        ? parts.map((part, index) => `〔${index + 1}〕${part}`).join('\n')
-        : parts[0];
-      messages.push({ role: 'user', content: `${who}：${text}`, source: '最后一条聊天' });
-    }
+    const parts = pending.map(message => ({ message, text: serializeMessage(message) })).filter(item => item.text);
+    parts.forEach((item, index) => {
+      const stamp = item.message.at ? `[${timeText(item.message.at)}] ` : '';
+      messages.push({
+        role: 'user',
+        content: `${index === 0 ? `${who}：` : ''}${stamp}${item.text}`,
+        source: '最后一条聊天',
+      });
+    });
   }
   return { mode, messages };
 }

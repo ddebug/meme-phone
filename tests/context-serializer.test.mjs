@@ -62,11 +62,11 @@ test('C3：多条待回消息合并成一次请求，历史里不再重复出现
   ]);
   const result = await buildReplyMessages(state, chat, contact, { memoryText: '' });
   const turn = result.messages.filter(message => message.source === '最后一条聊天');
-  assert.equal(turn.length, 1);
-  assert.match(turn[0].content, /\[\d{2}:\d{2}\] 〔1〕第一句/);
-  assert.ok(turn[0].content.includes('第二句'));
-  assert.ok(turn[0].content.includes('第三句'));
-  assert.ok(turn[0].content.includes('〔3〕'));
+  assert.equal(turn.length, 3, '每条自己发的气泡单独成一条 user 消息');
+  assert.match(turn[0].content, /^[^：]+：\[\d{2}:\d{2}\] 第一句$/);
+  assert.match(turn[1].content, /^\[\d{2}:\d{2}\] 第二句$/);
+  assert.match(turn[2].content, /^\[\d{2}:\d{2}\] 第三句$/);
+  for (const message of turn) assert.doesNotMatch(message.content, /〔\d+〕/);
   for (const text of ['第一句', '第二句', '第三句']) {
     const hits = result.messages.filter(message => String(message.content).includes(text));
     assert.equal(hits.length, 1, `${text} 只能出现在当前轮，不应再进历史`);

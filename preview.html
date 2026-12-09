@@ -23503,13 +23503,15 @@ function debugMessages(ctx, chat, contact, cache) {
     messages.push({ role: 'user', content: '（现在没有新消息，主动开启聊天，按回复预设的格式发送。）', source: '主动消息占位' });
   } else if (mode === 'reply') {
     const who = ctx.state.settings?.user?.name || '我';
-    const parts = pending.map(serializeMessage).filter(Boolean);
-    if (parts.length) {
-      const text = parts.length > 1
-        ? parts.map((part, index) => `〔${index + 1}〕${part}`).join('\n')
-        : parts[0];
-      messages.push({ role: 'user', content: `${who}：${text}`, source: '最后一条聊天' });
-    }
+    const parts = pending.map(message => ({ message, text: serializeMessage(message) })).filter(item => item.text);
+    parts.forEach((item, index) => {
+      const stamp = item.message.at ? `[${timeText(item.message.at)}] ` : '';
+      messages.push({
+        role: 'user',
+        content: `${index === 0 ? `${who}：` : ''}${stamp}${item.text}`,
+        source: '最后一条聊天',
+      });
+    });
   }
   return { mode, messages };
 }
@@ -37769,22 +37771,24 @@ async function buildReplyMessages(state, chat, contact, options = {}) {
   const pendingAll = options.proactive ? [] : pendingUserMessages(chat);
   const pendingMessages = options.omitPending ? [] : pendingAll;
   const pendingIds = new Set(pendingAll.map(message => String(message.id)));
-  const pendingParts = pendingMessages.map(serializeMessage).filter(Boolean);
-  const pendingUserBody = pendingParts.length
-    ? (pendingParts.length > 1 ? pendingParts.map((part, index) => `〔${index + 1}〕${part}`).join('\n') : pendingParts[0])
-    : (chat && !options.omitLastUser && !options.proactive && lastMessage
-      && !lastMessage.excluded && !omitIds.has(String(lastMessage.id))
-      ? serializeMessage(lastMessage)
-      : '');
-  /* 最后一条聊天只带 HH:MM，够判断时段，不占太多 token。 */
-  const lastTurnAt = pendingMessages.length
-    ? pendingMessages[pendingMessages.length - 1]?.at
-    : lastMessage?.at;
-  const lastTurnDate = new Date(Number(lastTurnAt));
-  const lastTurnTime = Number.isFinite(Number(lastTurnAt)) && !Number.isNaN(lastTurnDate.getTime())
-    ? `[${String(lastTurnDate.getHours()).padStart(2, '0')}:${String(lastTurnDate.getMinutes()).padStart(2, '0')}] `
-    : '';
-  const pendingUserText = pendingUserBody ? `${lastTurnTime}${pendingUserBody}` : '';
+  const pendingParts = pendingMessages
+    .map(message => ({ message, text: serializeMessage(message) }))
+    .filter(item => item.text);
+  const fallbackTurns = !pendingParts.length && chat && !options.omitLastUser && !options.proactive && lastMessage
+    && !lastMessage.excluded && !omitIds.has(String(lastMessage.id))
+    ? [{ message: lastMessage, text: serializeMessage(lastMessage) }].filter(item => item.text)
+    : [];
+  const userTurns = pendingParts.length ? pendingParts : fallbackTurns;
+  /* 每条气泡单独作为一条 user 消息，不再用 〔1〕〔2〕 编号合并；时间只带 HH:MM。 */
+  const clockPrefix = (at) => {
+    const date = new Date(Number(at));
+    return Number.isFinite(Number(at)) && !Number.isNaN(date.getTime())
+      ? `[${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}] `
+      : '';
+  };
+  const pendingUserText = userTurns
+    .map(item => `${clockPrefix(item.message.at)}${item.text}`)
+    .join('\n');
   const pendingExtraChars = 0;
 
   for (const item of items) {
@@ -37861,9 +37865,17 @@ async function buildReplyMessages(state, chat, contact, options = {}) {
   /* 行为标签和小剧场都已经是预设条目，这里不再额外拼系统提示。 */
 
   let lastUserText = '';
-  if (pendingUserText) {
+  if (userTurns.length) {
     lastUserText = pendingUserText;
-    messages.push({ role: 'user', content: `${messageWho(state, contact, lastMessage)}：${pendingUserText}`, source: '最后一条聊天', group: 'turn' });
+    userTurns.forEach((item, index) => {
+      const who = index === 0 ? `${messageWho(state, contact, item.message)}：` : '';
+      messages.push({
+        role: 'user',
+        content: `${who}${clockPrefix(item.message.at)}${item.text}`,
+        source: '最后一条聊天',
+        group: 'turn',
+      });
+    });
   }
   if (options.proactive && !messages.some(message => message.role === 'user')) {
     messages.push({ role: 'user', content: '（现在没有新消息，主动开启聊天，按回复预设的格式发送。）', source: '主动消息占位', group: 'turn' });

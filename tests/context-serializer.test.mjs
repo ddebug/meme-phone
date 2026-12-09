@@ -48,7 +48,7 @@ test('C2：历史记录与最后一条聊天不与历史记录重复注入', asy
   const hits = result.messages.filter(message => String(message.content).includes('最后一句在吗'));
   assert.equal(hits.length, 1);
   assert.equal(hits[0].source, '最后一条聊天');
-  assert.match(hits[0].content, /^[^：]+：\[\d{2,4}-\d{2}-\d{2} \d{2}:\d{2}\] /);
+  assert.match(hits[0].content, /^[^：]+：\[\d{2}:\d{2}\] /);
 });
 
 test('C3：多条待回消息合并成一次请求，历史里不再重复出现', async () => {
@@ -63,7 +63,7 @@ test('C3：多条待回消息合并成一次请求，历史里不再重复出现
   const result = await buildReplyMessages(state, chat, contact, { memoryText: '' });
   const turn = result.messages.filter(message => message.source === '最后一条聊天');
   assert.equal(turn.length, 1);
-  assert.match(turn[0].content, /\[\d{2,4}-\d{2}-\d{2} \d{2}:\d{2}\] 〔1〕第一句/);
+  assert.match(turn[0].content, /\[\d{2}:\d{2}\] 〔1〕第一句/);
   assert.ok(turn[0].content.includes('第二句'));
   assert.ok(turn[0].content.includes('第三句'));
   assert.ok(turn[0].content.includes('〔3〕'));

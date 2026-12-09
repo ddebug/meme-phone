@@ -9,7 +9,7 @@ import { readWorldBook } from './host.js';
 import { buildMemoryContext } from './memory.js';
 import { behaviorContextText } from './behavior.js';
 import { diaryDayGroups, diaryEntryIsCurrent } from './diary.js';
-import { formatCompactHistory, formatHistoryTime } from './history-context.js';
+import { formatCompactHistory } from './history-context.js';
 import { isWorldChat } from './world.js';
 
 /* ------------------------------------------------------------ 请求统计 */
@@ -625,12 +625,13 @@ export async function buildReplyMessages(state, chat, contact, options = {}) {
       && !lastMessage.excluded && !omitIds.has(String(lastMessage.id))
       ? serializeMessage(lastMessage)
       : '');
-  /* 最后一条聊天也带上发送时间，和历史记录同一个格式；否则模型只能看到 〔1〕〔2〕 的编号。 */
+  /* 最后一条聊天只带 HH:MM，够判断时段，不占太多 token。 */
   const lastTurnAt = pendingMessages.length
     ? pendingMessages[pendingMessages.length - 1]?.at
     : lastMessage?.at;
-  const lastTurnTime = Number.isFinite(Number(lastTurnAt))
-    ? formatHistoryTime(lastTurnAt, null, true)
+  const lastTurnDate = new Date(Number(lastTurnAt));
+  const lastTurnTime = Number.isFinite(Number(lastTurnAt)) && !Number.isNaN(lastTurnDate.getTime())
+    ? `[${String(lastTurnDate.getHours()).padStart(2, '0')}:${String(lastTurnDate.getMinutes()).padStart(2, '0')}] `
     : '';
   const pendingUserText = pendingUserBody ? `${lastTurnTime}${pendingUserBody}` : '';
   const pendingExtraChars = 0;

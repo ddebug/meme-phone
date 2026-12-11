@@ -20,6 +20,33 @@ afterEach(() => {
   __resetHostScriptForTests();
 });
 
+test('自定义接口地址是本机时由手机直接发，不走酒馆后端的 127.0.0.1', async () => {
+  let called = '';
+  globalThis.fetch = async (url) => {
+    called = String(url);
+    return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: '手机内回复' } }] }) };
+  };
+  const result = await generate({
+    messages: [{ role: 'user', content: 'hi' }],
+    preset: customPreset,
+    demo: false,
+  });
+  assert.equal(result.text, '手机内回复');
+  assert.equal(called, 'http://127.0.0.1:8080/v1/chat/completions');
+});
+
+test('自定义接口 401 时把后端 message 带出来，不只报状态码', async () => {
+  globalThis.fetch = async () => ({
+    ok: false,
+    status: 401,
+    text: async () => JSON.stringify({ error: { message: 'invalid key' } }),
+  });
+  await assert.rejects(
+    () => generate({ messages: [{ role: 'user', content: 'hi' }], preset: customPreset, demo: false }),
+    /401：invalid key/,
+  );
+});
+
 test('B3：自定义接口 503 时抛出原错误，不静默退回酒馆模型', async () => {
   let tavernCalls = 0;
   stubHost(async () => { tavernCalls += 1; return 'tavern 回复'; });
